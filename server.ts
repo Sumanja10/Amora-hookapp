@@ -1,8 +1,27 @@
+import 'dotenv/config';
 import express from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
+import { randomBytes } from 'node:crypto';
+import { initDb } from './server/db';
+import {
+  HttpError,
+  applyAdminEmails,
+  authenticate,
+  clearSessionCookie,
+  currentAccount,
+  deleteAccount,
+  errorHandler,
+  originCheck,
+  registerAuthRoutes,
+  requireAdmin,
+  audit,
+} from './server/auth';
+import { toPublicProfile, toPaymentView, isValidPhotoUrl, LOCKED_PHOTO } from './server/privacy';
+import { parseDob, ageOn, todayInKenya, verificationMode, assertVerificationConfig, ID_TYPES, MIN_ADULT_AGE } from './server/age';
+import rateLimit from 'express-rate-limit';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -12,6 +31,11 @@ const PORT = Number(process.env.PORT) || 3000;
 
 app.use(express.json({ limit: '10mb' }));
 app.use(express.urlencoded({ extended: true }));
+
+// Authentication: every /api route requires a valid session except the few public ones listed in server/auth.ts
+if (process.env.NODE_ENV === 'production') app.set('trust proxy', 1);
+app.use('/api', originCheck);
+app.use('/api', authenticate);
 
 // Explicit static handlers for profile photos (serves /images and legacy /src/assets/images in both dev & prod)
 const publicImagesDir = path.resolve(__dirname, 'public/images');
@@ -119,6 +143,7 @@ export interface AgeVerificationRecord {
   status: AgeVerificationStatus;
   submittedAt: string;
   reviewedAt?: string;
+  reviewedBy?: string;
   reviewerNote?: string;
 }
 
@@ -885,7 +910,6 @@ let profiles: UserProfile[] = [
 ];
 
 // Current active session profile ID
-let currentUserId = 'usr_maya';
 
 // Likes store: Set of 'fromUserId:toUserId'
 const likes = new Set<string>([
@@ -1232,9 +1256,82 @@ let verificationRecords: AgeVerificationRecord[] = [];
 
 // Helper to get current profile
 function getCurrentProfile(): UserProfile {
-  const p = profiles.find(item => item.id === currentUserId);
-  if (!p) return profiles[0];
+  const account = currentAccount(); // throws 401 when the request is not authenticated
+  const p = profiles.find(item => item.id === account.profileId);
+  if (!p) throw new HttpError(401, 'Authentication required');
   return p;
+}
+
+/** True if either member has blocked the other. */
+function isBlocked(a: string, b: string): boolean {
+  return blocks.has(a + ':' + b) || blocks.has(b + ':' + a);
+}
+
+/** Whether `viewerId` may see `target` in discovery, honouring blocks and the target's privacy choice. */
+function canSeeProfile(viewerId: string, target: UserProfile): boolean {
+  if (isBlocked(viewerId, target.id)) return false;
+  const visibility = target.privacySettings?.profileVisibility;
+  if (visibility === 'hidden') return false;
+  if (visibility === 'connections_only') {
+    return matches.some(m => m.users.includes(viewerId) && m.users.includes(target.id));
+  }
+  return true;
+}
+
+/** Adult-only features: the member must hold a verification granted by the server (never by the client). */
+function requireVerifiedAdult(req: Request, res: Response, next: NextFunction) {
+  const me = getCurrentProfile();
+  if (me.verifiedAdult === true && me.ageVerificationStatus === 'verified') return next();
+  res.status(403).json({
+    error: 'Adult (18+) verification is required to use this feature.',
+    code: 'age_verification_required'
+  });
+}
+
+/** One verification attempt per member per day is plenty; this stops guessing and spam. */
+const verificationLimiter = rateLimit({
+  windowMs: 24 * 60 * 60 * 1000,
+  limit: Number(process.env.AUTH_RATE_LIMIT_MAX) || 5,
+  standardHeaders: 'draft-7',
+  legacyHeaders: false,
+  keyGenerator: () => currentAccount().id,
+  validate: false,
+  message: { error: 'Too many verification attempts today. Please try again tomorrow.' }
+});
+
+/** Identity evidence is deleted as soon as a decision is made (data minimisation). */
+function purgeEvidence(record: AgeVerificationRecord) {
+  record.selfieUrl = '';
+  record.documentFrontUrl = '';
+}
+
+function approveVerification(record: AgeVerificationRecord, user: UserProfile, reviewer: string) {
+  const parsed = parseDob(record.dob);
+  record.status = 'verified';
+  record.reviewedAt = new Date().toISOString();
+  record.reviewedBy = reviewer;
+  purgeEvidence(record);
+  user.verifiedAdult = true;
+  user.ageVerificationStatus = 'verified';
+  user.creatorVerificationStatus = 'verified';
+  if (parsed.ok) {
+    user.dateOfBirth = parsed.iso;
+    user.age = ageOn(parsed.ymd);
+  }
+}
+
+/** What a member may see about their own verification: never the images or the date of birth. */
+function publicVerificationRecord(record: AgeVerificationRecord | undefined) {
+  if (!record) return undefined;
+  return {
+    id: record.id,
+    idType: record.idType,
+    idNumberMasked: record.idNumberMasked,
+    status: record.status,
+    submittedAt: record.submittedAt,
+    reviewedAt: record.reviewedAt,
+    reviewerNote: record.reviewerNote
+  };
 }
 
 // Check availability expiration dynamically
@@ -1251,7 +1348,7 @@ function refreshAvailability(profile: UserProfile): void {
 // -------------------------------------------------------------
 // Database Persistence Layer
 // -------------------------------------------------------------
-const DATA_DIR = path.resolve(__dirname, 'data');
+const DATA_DIR = process.env.DATA_DIR ? path.resolve(process.env.DATA_DIR) : path.resolve(__dirname, 'data');
 const DATA_FILE = path.join(DATA_DIR, 'amora_store.json');
 
 function ensureDataDir() {
@@ -1386,61 +1483,8 @@ app.get('/api/health', (req: Request, res: Response) => {
   });
 });
 
-// 2. Current User & Switch Demo Users
-app.get('/api/auth/current', (req: Request, res: Response) => {
-  const current = getCurrentProfile();
-  refreshAvailability(current);
-  res.json({
-    user: current,
-    availableProfiles: profiles.map(p => ({
-      id: p.id,
-      displayName: p.displayName,
-      age: p.age,
-      university: p.university,
-      intent: p.intent,
-      avatar: p.photos[0]?.url,
-      isCreator: p.isCreator,
-      role: p.role,
-      email: p.email
-    }))
-  });
-});
-
-app.post('/api/auth/switch', (req: Request, res: Response) => {
-  const { profileId } = req.body;
-  const target = profiles.find(p => p.id === profileId);
-  if (!target) {
-    res.status(404).json({ error: 'Profile not found' });
-    return;
-  }
-  currentUserId = target.id;
-  refreshAvailability(target);
-  res.json({ success: true, user: target });
-});
-
-// Dedicated Creator Login for Dennis Tarus
-app.post('/api/auth/creator-login', (req: Request, res: Response) => {
-  const { email } = req.body;
-  const creator = profiles.find(p => p.id === 'usr_creator_dennis') || profiles.find(p => p.email === 'dennistarus10@gmail.com');
-  if (!creator) {
-    res.status(404).json({ error: 'Creator profile not found' });
-    return;
-  }
-  currentUserId = creator.id;
-  res.json({
-    success: true,
-    user: creator,
-    message: 'Welcome Dennis Tarus! You are now logged in with full Creator & Platform Architect privileges.'
-  });
-});
-
 // Creator Hub & Analytics
-app.get('/api/creator/stats', (req: Request, res: Response) => {
-  const me = getCurrentProfile();
-  if (!me.isCreator && me.id !== 'usr_creator_dennis' && me.email !== 'dennistarus10@gmail.com') {
-    res.status(403).json({ error: 'Access denied: Creator authentication required.' });
-    return;
-  }
+app.get('/api/creator/stats', requireAdmin, (req: Request, res: Response) => {
 
   const totalRevenue = mpesaPayments
     .filter(p => p.status === 'completed')
@@ -1473,85 +1517,77 @@ app.get('/api/creator/stats', (req: Request, res: Response) => {
   });
 });
 
-app.post('/api/creator/dismiss-report', (req: Request, res: Response) => {
-  const me = getCurrentProfile();
-  if (!me.isCreator && me.id !== 'usr_creator_dennis' && me.email !== 'dennistarus10@gmail.com') {
-    res.status(403).json({ error: 'Access denied.' });
-    return;
-  }
+app.post('/api/creator/dismiss-report', requireAdmin, (req: Request, res: Response) => {
 
   const { reportId } = req.body;
   const index = reports.findIndex(r => r.id === reportId);
   if (index !== -1) {
     reports.splice(index, 1);
     saveDatabase();
+    void audit(currentAccount().id, 'report.dismiss', String(reportId), 'success');
   }
   res.json({ success: true, message: 'Report dismissed by Creator.' });
 });
 
 // User Sign Up
-app.post('/api/auth/signup', (req: Request, res: Response) => {
-  const {
-    displayName,
-    age,
-    university,
-    studyArea,
-    genderIdentity,
-    lookingFor,
-    intent,
-    intentions,
-    bio,
-    interests,
-    verifiedAdult,
-    photoUrl
-  } = req.body;
+registerAuthRoutes(app, {
+  createProfile: (body: any, email: string) => {
+    const { displayName, age, university, studyArea, genderIdentity, lookingFor, intent, intentions, bio, interests, photoUrl } = body;
+    const ageNum = Number(age);
 
-  if (!displayName || !age || Number(age) < 18) {
-    res.status(400).json({ error: 'Valid display name and age 18+ required for consenting adult registration.' });
-    return;
-  }
+    if (!displayName || !Number.isInteger(ageNum) || ageNum < 18 || ageNum > 120) {
+      throw new HttpError(400, 'Valid display name and age 18+ required for consenting adult registration.');
+    }
 
-  const newId = `usr_${Date.now()}`;
-  const defaultIntentions: ConnectionIntent[] = Array.isArray(intentions) && intentions.length > 0
-    ? intentions
-    : ['Casual meetups', 'Casual conversations'];
+    const newId = 'usr_' + Date.now() + '_' + randomBytes(3).toString('hex');
+    const defaultIntentions: ConnectionIntent[] = Array.isArray(intentions) && intentions.length > 0
+      ? intentions.slice(0, 8)
+      : ['Casual meetups', 'Casual conversations'];
+    const safePhoto = typeof photoUrl === 'string' && photoUrl.startsWith('/images/') ? photoUrl : '/images/african_woman_maya_1793268416227.jpg';
 
-  const newProfile: UserProfile = {
-    id: newId,
-    userId: newId,
-    displayName: String(displayName).trim(),
-    age: Number(age),
-    university: String(university || 'University of Nairobi').trim(),
-    studyArea: String(studyArea || 'General Studies').trim(),
-    genderIdentity: genderIdentity || 'woman',
-    lookingFor: Array.isArray(lookingFor) && lookingFor.length > 0 ? lookingFor : ['men', 'women'],
-    intent: intent || 'casual',
-    intentions: defaultIntentions,
-    bio: String(bio || 'Adult university community member looking for mutual, respectful connections.').trim(),
-    photos: [
-      {
-        id: `p_${Date.now()}`,
-        url: photoUrl || '/images/african_woman_maya_1793268416227.jpg',
-        visibility: 'public',
-        position: 0,
-        caption: 'Primary portrait'
-      }
-    ],
-    interests: Array.isArray(interests) && interests.length > 0 ? interests : ['Conversation', 'Campus Life', 'Evenings Out'],
-    campusZone: 'Central Campus',
-    verifiedAdult: Boolean(verifiedAdult),
-    discreetMode: true,
-    showApproximateArea: true,
-    distanceKm: 1.5,
-    lastActive: 'Active now',
-    createdAt: new Date().toISOString()
-  };
+    const newProfile: UserProfile = {
+      id: newId,
+      userId: newId,
+      email,
+      displayName: String(displayName).trim().slice(0, 60),
+      age: ageNum,
+      university: String(university || 'University of Nairobi').trim().slice(0, 80),
+      studyArea: String(studyArea || 'General Studies').trim().slice(0, 80),
+      genderIdentity: genderIdentity || 'woman',
+      lookingFor: Array.isArray(lookingFor) && lookingFor.length > 0 ? lookingFor.slice(0, 6) : ['men', 'women'],
+      intent: intent || 'casual',
+      intentions: defaultIntentions,
+      bio: String(bio || 'Adult university community member looking for mutual, respectful connections.').trim().slice(0, 500),
+      photos: [
+        {
+          id: 'p_' + Date.now(),
+          url: safePhoto,
+          visibility: 'public',
+          position: 0,
+          caption: 'Primary portrait'
+        }
+      ],
+      interests: Array.isArray(interests) && interests.length > 0 ? interests.slice(0, 12) : ['Conversation', 'Campus Life', 'Evenings Out'],
+      campusZone: 'Central Campus',
+      // Verification is decided by the server, never by the signup request.
+      verifiedAdult: false,
+      discreetMode: true,
+      showApproximateArea: true,
+      distanceKm: 1.5,
+      lastActive: 'Active now',
+      createdAt: new Date().toISOString()
+    };
 
-  profiles.unshift(newProfile);
-  currentUserId = newId;
-  saveDatabase();
-
-  res.status(201).json({ success: true, user: newProfile });
+    profiles.unshift(newProfile);
+    saveDatabase();
+    return newProfile;
+  },
+  removeProfile: (id: string) => {
+    profiles = profiles.filter(p => p.id !== id);
+    saveDatabase();
+  },
+  getProfile: (id: string) => profiles.find(p => p.id === id),
+  touchProfile: (p: any) => refreshAvailability(p),
 });
 
 // Current Profile & Update
@@ -1639,7 +1675,7 @@ app.post('/api/me/video-intro', (req: Request, res: Response) => {
 });
 
 // Account Deletion & Privacy Control
-app.post('/api/me/delete-account', (req: Request, res: Response) => {
+app.post('/api/me/delete-account', async (req: Request, res: Response, next: NextFunction) => {
   const me = getCurrentProfile();
   const deleteId = me.id;
 
@@ -1655,9 +1691,13 @@ app.post('/api/me/delete-account', (req: Request, res: Response) => {
     p.requests = p.requests.filter(r => r.userId !== deleteId);
   });
 
-  // Reset to first remaining profile
-  currentUserId = profiles[0]?.id || 'usr_creator_dennis';
   saveDatabase();
+  try {
+    await deleteAccount(currentAccount().id);
+  } catch (e) {
+    return next(e);
+  }
+  clearSessionCookie(res);
 
   res.json({ success: true, message: 'Account and all associated connection data permanently deleted.' });
 });
@@ -1684,7 +1724,7 @@ app.get('/api/dashboard/summary', (req: Request, res: Response) => {
   const activeMeetups = meetupPlans.filter(p => p.status === 'open').length;
 
   const discoveryCandidates = profiles.filter(
-    p => p.id !== me.id && !blocks.has(`${me.id}:${p.id}`) && !passes.has(`${me.id}:${p.id}`)
+    p => p.id !== me.id && canSeeProfile(me.id, p) && !passes.has(`${me.id}:${p.id}`)
   );
 
   let completeness = 60;
@@ -1787,7 +1827,7 @@ app.get('/api/radar/nodes', (req: Request, res: Response) => {
 });
 
 // Discovery Profiles Feed: NO SWIPING, rich interactive cards with distance estimates
-app.get('/api/discovery/profiles', (req: Request, res: Response) => {
+app.get('/api/discovery/profiles', requireVerifiedAdult, (req: Request, res: Response) => {
   const me = getCurrentProfile();
   profiles.forEach(p => refreshAvailability(p));
 
@@ -1805,7 +1845,7 @@ app.get('/api/discovery/profiles', (req: Request, res: Response) => {
 
   const list = profiles.filter(p => {
     if (p.id === me.id) return false;
-    if (blocks.has(`${me.id}:${p.id}`)) return false;
+    if (!canSeeProfile(me.id, p)) return false;
     if (passes.has(`${me.id}:${p.id}`)) return false;
 
     // Available Now filter
@@ -1863,20 +1903,13 @@ app.get('/api/discovery/profiles', (req: Request, res: Response) => {
     // Check if already matched
     const isMatched = matches.some(m => m.users.includes(me.id) && m.users.includes(p.id));
 
-    // Permanently strip exact GPS coordinates for safety
-    const { campusLat, campusLng, ...safeProfile } = p;
-
     return {
-      ...safeProfile,
+      ...toPublicProfile(p, { isMatched }),
       distanceKm: distanceEstimate,
       radarBearing: brng,
       locationArea: p.locationArea || p.campusZone || 'Nairobi Area',
       hasPendingRequest: Boolean(existingReq),
-      isMatched,
-      photos: p.photos.map(photo => ({
-        ...photo,
-        isLocked: isMatched ? false : photo.visibility === 'matched-only'
-      }))
+      isMatched
     };
   });
 
@@ -1893,14 +1926,7 @@ app.get('/api/connections/requests', (req: Request, res: Response) => {
     .filter(r => r.recipientId === me.id)
     .map(r => {
       const sender = profiles.find(p => p.id === r.senderId) || profiles[0];
-      const { campusLat, campusLng, ...safeSender } = sender;
-      return {
-        ...r,
-        senderProfile: {
-          ...safeSender,
-          photos: safeSender.photos.map(ph => ({ ...ph, isLocked: false }))
-        }
-      };
+      return { ...r, senderProfile: toPublicProfile(sender, { isMatched: false }) };
     })
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
@@ -1908,18 +1934,14 @@ app.get('/api/connections/requests', (req: Request, res: Response) => {
     .filter(r => r.senderId === me.id)
     .map(r => {
       const recipient = profiles.find(p => p.id === r.recipientId) || profiles[0];
-      const { campusLat, campusLng, ...safeRecipient } = recipient;
-      return {
-        ...r,
-        recipientProfile: safeRecipient
-      };
+      return { ...r, recipientProfile: toPublicProfile(recipient, { isMatched: false }) };
     })
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
   res.json({ incoming, outgoing });
 });
 
-app.post('/api/connections/request', (req: Request, res: Response) => {
+app.post('/api/connections/request', requireVerifiedAdult, (req: Request, res: Response) => {
   const me = getCurrentProfile();
   const { recipientId, intention = 'Casual meetups', message = '' } = req.body;
 
@@ -1929,7 +1951,7 @@ app.post('/api/connections/request', (req: Request, res: Response) => {
   }
 
   const target = profiles.find(p => p.id === recipientId);
-  if (!target) {
+  if (!target || isBlocked(me.id, target.id)) {
     res.status(404).json({ error: 'Target profile not found.' });
     return;
   }
@@ -2004,7 +2026,7 @@ app.post('/api/connections/request', (req: Request, res: Response) => {
   });
 });
 
-app.post('/api/connections/requests/:id/respond', (req: Request, res: Response) => {
+app.post('/api/connections/requests/:id/respond', requireVerifiedAdult, (req: Request, res: Response) => {
   const me = getCurrentProfile();
   const requestId = req.params.id;
   const { action } = req.body; // 'accept' | 'decline'
@@ -2071,7 +2093,7 @@ app.post('/api/connections/requests/:id/respond', (req: Request, res: Response) 
 // -------------------------------------------------------------
 // Meet-up Plans (Coffee, Lunch, Movies, Outings, etc.)
 // -------------------------------------------------------------
-app.get('/api/meetups', (req: Request, res: Response) => {
+app.get('/api/meetups', requireVerifiedAdult, (req: Request, res: Response) => {
   const me = getCurrentProfile();
   const { category } = req.query;
 
@@ -2082,7 +2104,7 @@ app.get('/api/meetups', (req: Request, res: Response) => {
 
   const enriched = plans.map(p => {
     const creator = profiles.find(usr => usr.id === p.creatorId) || profiles[0];
-    const { campusLat, campusLng, ...safeCreator } = creator;
+    const safeCreator = toPublicProfile(creator, { isMatched: false });
 
     // Check if current user has already requested to join
     const myRequest = p.requests.find(r => r.userId === me.id);
@@ -2098,7 +2120,7 @@ app.get('/api/meetups', (req: Request, res: Response) => {
       requests: p.creatorId === me.id
         ? p.requests.map(r => {
             const applicant = profiles.find(usr => usr.id === r.userId) || profiles[0];
-            const { campusLat: aLat, campusLng: aLng, ...safeApplicant } = applicant;
+            const safeApplicant = toPublicProfile(applicant, { isMatched: false });
             return {
               ...r,
               userProfile: safeApplicant
@@ -2111,7 +2133,7 @@ app.get('/api/meetups', (req: Request, res: Response) => {
   res.json(enriched);
 });
 
-app.post('/api/meetups', (req: Request, res: Response) => {
+app.post('/api/meetups', requireVerifiedAdult, (req: Request, res: Response) => {
   const me = getCurrentProfile();
   const {
     title,
@@ -2160,7 +2182,7 @@ app.post('/api/meetups', (req: Request, res: Response) => {
 });
 
 // Express Interest in a Meet-up Plan
-app.post('/api/meetups/:id/interest', (req: Request, res: Response) => {
+app.post('/api/meetups/:id/interest', requireVerifiedAdult, (req: Request, res: Response) => {
   const me = getCurrentProfile();
   const planId = req.params.id;
   const { note = '' } = req.body;
@@ -2173,6 +2195,11 @@ app.post('/api/meetups/:id/interest', (req: Request, res: Response) => {
 
   if (plan.creatorId === me.id) {
     res.status(400).json({ error: 'You are the creator of this meet-up plan.' });
+    return;
+  }
+
+  if (isBlocked(me.id, plan.creatorId)) {
+    res.status(404).json({ error: 'Meet-up plan not found.' });
     return;
   }
 
@@ -2201,7 +2228,7 @@ app.post('/api/meetups/:id/interest', (req: Request, res: Response) => {
 });
 
 // Creator Approves / Declines a Meetup Request
-app.post('/api/meetups/:planId/requests/:requestId/respond', (req: Request, res: Response) => {
+app.post('/api/meetups/:planId/requests/:requestId/respond', requireVerifiedAdult, (req: Request, res: Response) => {
   const me = getCurrentProfile();
   const { planId, requestId } = req.params;
   const { action } = req.body; // 'approve' | 'decline'
@@ -2368,12 +2395,17 @@ app.post('/api/circles/:id/posts/:postId/like', (req: Request, res: Response) =>
 // -------------------------------------------------------------
 // Legacy Matching & Compatibility
 // -------------------------------------------------------------
-app.post('/api/profiles/:id/like', (req: Request, res: Response) => {
+app.post('/api/profiles/:id/like', requireVerifiedAdult, (req: Request, res: Response) => {
   const me = getCurrentProfile();
   const targetId = req.params.id;
 
   const targetProfile = profiles.find(p => p.id === targetId);
   if (!targetProfile) {
+    res.status(404).json({ error: 'Profile not found' });
+    return;
+  }
+
+  if (isBlocked(me.id, targetId)) {
     res.status(404).json({ error: 'Profile not found' });
     return;
   }
@@ -2444,10 +2476,7 @@ app.get('/api/matches', (req: Request, res: Response) => {
     return {
       id: m.id,
       users: m.users,
-      profile: {
-        ...otherProfile,
-        photos: otherProfile.photos.map(ph => ({ ...ph, isLocked: false }))
-      },
+      profile: toPublicProfile(otherProfile, { isMatched: true }),
       matchedAt: m.matchedAt,
       lastMessage: lastMsg ? lastMsg.text : null,
       lastMessageAt: lastMsg ? lastMsg.createdAt : m.matchedAt,
@@ -2455,7 +2484,7 @@ app.get('/api/matches', (req: Request, res: Response) => {
       hasConnectionPass: Boolean(m.hasConnectionPass),
       isVipUnlocked: Boolean(m.isVipUnlocked),
       chatUnlocked: Boolean(m.chatUnlocked ?? m.hasConnectionPass),
-      mpesaPayments: mpesaPayments.filter(p => p.matchId === m.id)
+      mpesaPayments: mpesaPayments.filter(p => p.matchId === m.id).map(p => toPaymentView(p, me.id))
     };
   });
 
@@ -2480,7 +2509,7 @@ app.get('/api/matches/:id/messages', (req: Request, res: Response) => {
   res.json(matchMessages);
 });
 
-app.post('/api/matches/:id/messages', (req: Request, res: Response) => {
+app.post('/api/matches/:id/messages', requireVerifiedAdult, (req: Request, res: Response) => {
   const me = getCurrentProfile();
   const matchId = req.params.id;
   const { text } = req.body;
@@ -2516,7 +2545,8 @@ app.post('/api/matches/:id/messages', (req: Request, res: Response) => {
   messages.push(newMsg);
   saveDatabase();
 
-  if (otherProfile) {
+  // Fake "replies" written in another member's name are demo-only: off unless DEMO_AUTO_REPLIES=true
+  if (otherProfile && process.env.DEMO_AUTO_REPLIES === 'true') {
     setTimeout(() => {
       const replies = [
         `Sounds great! I'm really glad we connected. What's your schedule like this week?`,
@@ -2546,6 +2576,12 @@ app.post('/api/matches/:id/read', (req: Request, res: Response) => {
   const me = getCurrentProfile();
   const matchId = req.params.id;
 
+  const ownMatch = matches.find(m => m.id === matchId);
+  if (!ownMatch || !ownMatch.users.includes(me.id)) {
+    res.status(403).json({ error: 'Access denied.' });
+    return;
+  }
+
   messages.forEach(msg => {
     if (msg.matchId === matchId && msg.senderId !== me.id) {
       msg.read = true;
@@ -2560,71 +2596,10 @@ app.post('/api/matches/:id/read', (req: Request, res: Response) => {
 app.post('/api/matches/:id/unlock-chat', (req: Request, res: Response) => {
   const me = getCurrentProfile();
   const matchId = req.params.id;
-  const { mpesaCode, phoneNumber } = req.body;
+  const { phoneNumber } = req.body;
 
-  const match = matches.find(m => m.id === matchId);
-  if (!match) {
-    res.status(404).json({ error: 'Match not found' });
-    return;
-  }
-
-  if (!match.users.includes(me.id)) {
-    res.status(403).json({ error: 'Access denied.' });
-    return;
-  }
-
-  const otherUserId = match.users.find(id => id !== me.id) || '';
-  const otherProfile = profiles.find(p => p.id === otherUserId) || profiles[0];
-
-  const randomAlpha = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
-  const receipt = String(mpesaCode || '').trim().toUpperCase() || ('SH' + Array.from({ length: 6 }, () => randomAlpha[Math.floor(Math.random() * randomAlpha.length)]).join('') + Math.floor(10 + Math.random() * 89));
-
-  match.chatUnlocked = true;
-  match.hasConnectionPass = true;
-  match.isVipUnlocked = true;
-
-  const paymentRecord: MpesaPayment = {
-    id: `mpesa_${Date.now()}`,
-    checkoutRequestId: `MANUAL_${Date.now()}`,
-    merchantRequestId: `MR_${Date.now()}`,
-    matchId: match.id,
-    senderId: me.id,
-    senderName: me.displayName,
-    recipientId: otherProfile.id,
-    recipientName: '+254740047265',
-    phoneNumber: phoneNumber || '+254740047265',
-    amount: 100,
-    purpose: 'connection_pass',
-    purposeLabel: 'Mutual Connection Chat Unlock (Sent to +254740047265)',
-    status: 'completed',
-    mpesaReceiptNumber: receipt,
-    createdAt: new Date().toISOString(),
-    completedAt: new Date().toISOString()
-  };
-
-  mpesaPayments.push(paymentRecord);
-
-  const paymentMsg: Message = {
-    id: `msg_pay_${Date.now()}`,
-    matchId: match.id,
-    senderId: me.id,
-    text: `M-Pesa Verified · Ksh 100 sent to +254740047265 to unlock chatting [Receipt: ${receipt}]`,
-    createdAt: new Date().toISOString(),
-    read: true,
-    type: 'mpesa_payment',
-    paymentDetails: paymentRecord
-  };
-  messages.push(paymentMsg);
-  saveDatabase();
-
-  res.json({
-    success: true,
-    chatUnlocked: true,
-    receiptNumber: receipt,
-    recipientNumber: '+254740047265',
-    amount: 100,
-    message: 'Chat unlocked successfully! Ksh 100 verified to +254740047265.'
-  });
+  // A client request cannot prove payment. Unlocking requires a provider callback.
+  res.status(400).json({ error: 'Chat unlock requires a verified M-Pesa payment callback.' });
 });
 
 // Photo Management
@@ -2632,8 +2607,12 @@ app.post('/api/me/photos', (req: Request, res: Response) => {
   const me = getCurrentProfile();
   const { url, visibility = 'public', caption = '' } = req.body;
 
-  if (!url) {
-    res.status(400).json({ error: 'Photo URL is required.' });
+  if (!isValidPhotoUrl(url)) {
+    res.status(400).json({ error: 'A valid photo (an uploaded image or an https link) is required.' });
+    return;
+  }
+  if (me.photos.length >= 12) {
+    res.status(400).json({ error: 'You can have at most 12 photos.' });
     return;
   }
 
@@ -2641,7 +2620,7 @@ app.post('/api/me/photos', (req: Request, res: Response) => {
     id: `photo_${Date.now()}`,
     url,
     visibility: visibility === 'matched-only' ? 'matched-only' : 'public',
-    caption,
+    caption: String(caption).slice(0, 200),
     position: me.photos.length
   };
 
@@ -2659,11 +2638,15 @@ app.patch('/api/me/photos/:id', (req: Request, res: Response) => {
     return;
   }
 
-  if (req.body.visibility) {
+  if (req.body.visibility !== undefined) {
+    if (req.body.visibility !== 'public' && req.body.visibility !== 'matched-only') {
+      res.status(400).json({ error: 'Visibility must be "public" or "matched-only".' });
+      return;
+    }
     photo.visibility = req.body.visibility;
   }
   if (req.body.caption !== undefined) {
-    photo.caption = req.body.caption;
+    photo.caption = String(req.body.caption).slice(0, 200);
   }
 
   saveDatabase();
@@ -2696,6 +2679,11 @@ app.post('/api/profiles/:id/block', (req: Request, res: Response) => {
   const me = getCurrentProfile();
   const targetId = req.params.id;
 
+  if (targetId === me.id || !profiles.some(p => p.id === targetId)) {
+    res.status(404).json({ error: 'Profile not found' });
+    return;
+  }
+
   blocks.add(`${me.id}:${targetId}`);
   matches = matches.filter(m => !(m.users.includes(me.id) && m.users.includes(targetId)));
   connectionRequests = connectionRequests.filter(r => !(r.senderId === targetId && r.recipientId === me.id));
@@ -2709,12 +2697,17 @@ app.post('/api/profiles/:id/report', (req: Request, res: Response) => {
   const targetId = req.params.id;
   const { category, details } = req.body;
 
+  if (targetId === me.id || !profiles.some(p => p.id === targetId)) {
+    res.status(404).json({ error: 'Profile not found' });
+    return;
+  }
+
   const newReport = {
     id: `rep_${Date.now()}`,
     reporterId: me.id,
     targetProfileId: targetId,
-    category: category || 'other',
-    details: details || '',
+    category: String(category || 'other').slice(0, 40),
+    details: String(details || '').slice(0, 1000),
     createdAt: new Date().toISOString()
   };
 
@@ -2763,7 +2756,7 @@ app.get('/api/safety/guidelines', (req: Request, res: Response) => {
 });
 
 // M-Pesa STK Push Initiation
-app.post('/api/payments/mpesa/initiate', (req: Request, res: Response) => {
+app.post('/api/payments/mpesa/initiate', requireVerifiedAdult, (req: Request, res: Response) => {
   const me = getCurrentProfile();
   const { matchId, phoneNumber, amount, purpose = 'connection_pass' } = req.body;
 
@@ -2856,25 +2849,31 @@ app.post('/api/payments/mpesa/initiate', (req: Request, res: Response) => {
 });
 
 app.get('/api/payments/mpesa/status/:checkoutRequestId', (req: Request, res: Response) => {
+  const me = getCurrentProfile();
   const { checkoutRequestId } = req.params;
   const payment = mpesaPayments.find(p => p.checkoutRequestId === checkoutRequestId);
 
-  if (!payment) {
+  // Same answer for "does not exist" and "not yours": never reveal other people's transactions.
+  if (!payment || (payment.senderId !== me.id && payment.recipientId !== me.id)) {
     res.status(404).json({ error: 'Transaction not found' });
     return;
   }
 
   res.json({
     status: payment.status,
-    payment,
+    payment: toPaymentView(payment, me.id),
     receiptNumber: payment.mpesaReceiptNumber
   });
 });
 
 app.get('/api/matches/:id/payments', (req: Request, res: Response) => {
-  const matchId = req.params.id;
-  const matchPayments = mpesaPayments.filter(p => p.matchId === matchId);
-  res.json(matchPayments);
+  const me = getCurrentProfile();
+  const match = matches.find(m => m.id === req.params.id);
+  if (!match || !match.users.includes(me.id)) {
+    res.status(403).json({ error: 'Access denied.' });
+    return;
+  }
+  res.json(mpesaPayments.filter(p => p.matchId === match.id).map(p => toPaymentView(p, me.id)));
 });
 
 // Delete Conversation
@@ -2904,11 +2903,11 @@ app.delete('/api/messages/conversation/:matchId', (req: Request, res: Response) 
 // -------------------------------------------------------------
 
 // 1. Browse Creator Posts (with server-side media authorization)
-app.get('/api/marketplace/posts', (req: Request, res: Response) => {
+app.get('/api/marketplace/posts', requireVerifiedAdult, (req: Request, res: Response) => {
   const me = getCurrentProfile();
   const { filter, creatorId } = req.query;
 
-  let filtered = [...creatorPosts];
+  let filtered = creatorPosts.filter(p => p.moderationStatus !== 'flagged' || p.creatorId === me.id || currentAccount().role === 'admin');
 
   if (creatorId && typeof creatorId === 'string') {
     filtered = filtered.filter(p => p.creatorId === creatorId);
@@ -2924,7 +2923,7 @@ app.get('/api/marketplace/posts', (req: Request, res: Response) => {
   const sanitized = filtered.map(post => {
     // Check if current user has purchased this post
     const hasPurchased = purchases.some(purch => purch.buyerId === me.id && purch.postId === post.id);
-    const isOwnerOrAdmin = post.creatorId === me.id || me.id === 'usr_creator_dennis';
+    const isOwnerOrAdmin = post.creatorId === me.id || currentAccount().role === 'admin';
     const isUnlocked = !post.isExclusive || hasPurchased || isOwnerOrAdmin;
 
     return {
@@ -2933,7 +2932,10 @@ app.get('/api/marketplace/posts', (req: Request, res: Response) => {
       isUnlocked: isUnlocked,
       // Strictly redact mediaUrl if locked to prevent unauthorized access
       mediaUrl: isUnlocked ? post.mediaUrl : '',
-      previewUrl: post.previewUrl || post.mediaUrl
+      // A locked post must not reveal its media through the preview either (old posts stored previewUrl = mediaUrl)
+      previewUrl: isUnlocked
+        ? (post.previewUrl || post.mediaUrl)
+        : (post.previewUrl && post.previewUrl !== post.mediaUrl ? post.previewUrl : LOCKED_PHOTO)
     };
   });
 
@@ -2941,7 +2943,7 @@ app.get('/api/marketplace/posts', (req: Request, res: Response) => {
 });
 
 // 2. Publish New Creator Content (Free Lifestyle or Paid Exclusive)
-app.post('/api/marketplace/posts', (req: Request, res: Response) => {
+app.post('/api/marketplace/posts', requireVerifiedAdult, (req: Request, res: Response) => {
   const me = getCurrentProfile();
 
   if (me.accountType === 'buyer_only') {
@@ -2996,7 +2998,7 @@ app.post('/api/marketplace/posts', (req: Request, res: Response) => {
     description: description.trim(),
     type: type === 'video' ? 'video' : 'photo',
     mediaUrl,
-    previewUrl: previewUrl || mediaUrl,
+    previewUrl: previewUrl || '',
     isExclusive: Boolean(isExclusive),
     priceKes: numPrice,
     tags: Array.isArray(tags) && tags.length > 0 ? tags : ['Lifestyle'],
@@ -3022,7 +3024,7 @@ app.post('/api/marketplace/posts', (req: Request, res: Response) => {
 });
 
 // 3. Purchase Single Exclusive Item with M-Pesa (One-Time Unlock)
-app.post('/api/marketplace/posts/:id/purchase', (req: Request, res: Response) => {
+app.post('/api/marketplace/posts/:id/purchase', requireVerifiedAdult, (req: Request, res: Response) => {
   const me = getCurrentProfile();
   const { id } = req.params;
   const { phoneNumber } = req.body;
@@ -3180,7 +3182,7 @@ app.delete('/api/marketplace/posts/:id', (req: Request, res: Response) => {
   }
 
   const post = creatorPosts[index];
-  if (post.creatorId !== me.id && me.id !== 'usr_creator_dennis') {
+  if (post.creatorId !== me.id && currentAccount().role !== 'admin') {
     res.status(403).json({ error: 'Access denied: You can only delete your own content.' });
     return;
   }
@@ -3236,73 +3238,87 @@ app.post('/api/profile/privacy', (req: Request, res: Response) => {
 // -------------------------------------------------------------
 
 // Submit Age Verification
-app.post('/api/verification/submit', (req: Request, res: Response) => {
+app.post('/api/verification/submit', verificationLimiter, (req: Request, res: Response) => {
   const me = getCurrentProfile();
-  const { idType, idNumber, dob, selfieUrl, documentFrontUrl, autoVerifyTestMode } = req.body;
+  const { idType, idNumber, dob, selfieUrl, documentFrontUrl } = req.body ?? {};
 
-  if (!idType || !idNumber || !dob) {
-    res.status(400).json({ error: 'ID Type, ID Number, and Date of Birth are mandatory for Kenyan adult verification.' });
+  if (me.verifiedAdult && me.ageVerificationStatus === 'verified') {
+    res.status(409).json({ error: 'Your profile is already verified.' });
+    return;
+  }
+  const previous = verificationRecords.find(vr => vr.userId === me.id);
+  if (previous && previous.status === 'pending') {
+    res.status(409).json({ error: 'You already have a verification waiting for review.' });
     return;
   }
 
-  // Calculate age strictly from DOB
-  const birthDate = new Date(dob);
-  const today = new Date();
-  let age = today.getFullYear() - birthDate.getFullYear();
-  const monthDiff = today.getMonth() - birthDate.getMonth();
-  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birthDate.getDate())) {
-    age--;
+  if (!ID_TYPES.includes(idType)) {
+    res.status(400).json({ error: 'Choose a valid ID type.' });
+    return;
+  }
+  const cleanNum = String(idNumber ?? '').trim();
+  if (!/^[A-Za-z0-9-]{5,20}$/.test(cleanNum)) {
+    res.status(400).json({ error: 'Enter a valid ID number (5 to 20 letters, digits or dashes).' });
+    return;
   }
 
-  if (age < 18) {
+  // The date of birth is checked strictly on the server; the client's own age calculation means nothing.
+  const parsed = parseDob(dob);
+  if (!parsed.ok) {
+    res.status(400).json({ error: parsed.error });
+    return;
+  }
+  const age = ageOn(parsed.ymd, todayInKenya());
+  if (age < MIN_ADULT_AGE) {
     res.status(400).json({
       error: 'Access denied: TEKA is strictly for adults aged 18 and older in Kenya. Underage registration is prohibited.'
     });
     return;
   }
 
-  const cleanNum = String(idNumber).trim();
-  const maskedId = cleanNum.length > 4 ? `${cleanNum.slice(0, 2)}****${cleanNum.slice(-2)}` : '****';
-
-  // In test mode, instantly verify if requested; otherwise pending admin approval
-  const isAutoVerified = Boolean(autoVerifyTestMode);
+  // Optional evidence is accepted only as an image, and only kept until a decision is made.
+  for (const evidence of [selfieUrl, documentFrontUrl]) {
+    if (evidence !== undefined && evidence !== '' && !isValidPhotoUrl(evidence)) {
+      res.status(400).json({ error: 'Evidence must be an uploaded image.' });
+      return;
+    }
+  }
 
   const record: AgeVerificationRecord = {
-    id: `vr_${Date.now()}_${Math.random().toString(36).substring(6)}`,
+    id: 'vr_' + Date.now() + '_' + randomBytes(3).toString('hex'),
     userId: me.id,
     userName: me.displayName,
     userEmail: me.email,
     idType,
-    idNumberMasked: maskedId,
-    dob,
+    idNumberMasked: cleanNum.length > 4 ? cleanNum.slice(0, 2) + '****' + cleanNum.slice(-2) : '****',
+    dob: parsed.iso,
     calculatedAge: age,
-    selfieUrl: selfieUrl || me.photos[0]?.url || '/images/creator_dennis_tarus_1793271699871.jpg',
-    documentFrontUrl: documentFrontUrl || me.photos[0]?.url || '/images/creator_dennis_tarus_1793271699871.jpg',
-    status: isAutoVerified ? 'verified' : 'pending',
+    selfieUrl: selfieUrl || '',
+    documentFrontUrl: documentFrontUrl || '',
+    status: 'pending',
     submittedAt: new Date().toISOString(),
-    reviewedAt: isAutoVerified ? new Date().toISOString() : undefined,
-    reviewerNote: isAutoVerified ? 'Instant sandbox verification approved for 18+ adult verification test.' : undefined
+    reviewerNote: 'Submitted for adult verification review.'
   };
 
   verificationRecords = verificationRecords.filter(vr => vr.userId !== me.id);
   verificationRecords.push(record);
+  me.ageVerificationStatus = 'pending';
 
-  if (isAutoVerified) {
-    me.verifiedAdult = true;
-    me.ageVerificationStatus = 'verified';
-    me.age = age;
-    me.dateOfBirth = dob;
-  } else {
-    me.ageVerificationStatus = 'pending';
+  // Development only (server configuration, never the request): approve straight away.
+  if (verificationMode() === 'sandbox') {
+    approveVerification(record, me, 'sandbox');
+    record.reviewerNote = 'Approved automatically (sandbox mode).';
   }
 
+  void audit(currentAccount().id, 'verification.submit', record.id, 'success', { mode: verificationMode(), status: record.status });
   saveDatabase();
+
   res.json({
     success: true,
-    verification: record,
-    message: isAutoVerified
+    verification: publicVerificationRecord(record),
+    message: record.status === 'verified'
       ? 'Adult ID Verification Successful! Your profile is verified 18+.'
-      : 'Document submitted for administrator review. Our safety team audits Kenyan National IDs within 24 hours.'
+      : 'Details submitted for administrator review. Our safety team reviews submissions within 24 hours.'
   });
 });
 
@@ -3312,7 +3328,7 @@ app.get('/api/verification/status', (req: Request, res: Response) => {
   res.json({
     verifiedAdult: me.verifiedAdult,
     ageVerificationStatus: me.ageVerificationStatus || (me.verifiedAdult ? 'verified' : 'unverified'),
-    record
+    record: publicVerificationRecord(record)
   });
 });
 
@@ -3321,14 +3337,6 @@ app.get('/api/verification/status', (req: Request, res: Response) => {
 // -------------------------------------------------------------
 
 // Admin check helper
-function requireAdmin(req: Request, res: Response, next: NextFunction) {
-  const me = getCurrentProfile();
-  if (me.id === 'usr_creator_dennis' || me.email === 'dennistarus10@gmail.com' || me.role === 'creator') {
-    return next();
-  }
-  res.status(403).json({ error: 'Access denied: Administrator authorization required.' });
-}
-
 // 1. Admin Platform Stats
 app.get('/api/admin/stats', requireAdmin, (req: Request, res: Response) => {
   const totalRevenue = mpesaPayments
@@ -3360,34 +3368,48 @@ app.get('/api/admin/verifications', requireAdmin, (req: Request, res: Response) 
 // 3. Admin Review Verification
 app.post('/api/admin/verifications/:id/review', requireAdmin, (req: Request, res: Response) => {
   const { id } = req.params;
-  const action = req.body.action || req.body.decision;
-  const { note } = req.body;
+  const action = req.body?.action || req.body?.decision;
+  const note = String(req.body?.note || '').slice(0, 500);
+
+  if (action !== 'approve' && action !== 'reject') {
+    res.status(400).json({ error: 'Action must be "approve" or "reject".' });
+    return;
+  }
 
   const record = verificationRecords.find(vr => vr.id === id);
   if (!record) {
     res.status(404).json({ error: 'Verification record not found.' });
     return;
   }
-
-  record.reviewedAt = new Date().toISOString();
-  record.reviewerNote = note || (action === 'approve' ? 'Approved by Admin' : 'Rejected');
+  if (record.status !== 'pending') {
+    res.status(409).json({ error: 'This verification has already been decided.' });
+    return;
+  }
 
   const user = profiles.find(p => p.id === record.userId);
+  const reviewer = currentAccount().id;
+
   if (action === 'approve') {
-    record.status = 'verified';
-    if (user) {
-      user.verifiedAdult = true;
-      user.ageVerificationStatus = 'verified';
-      user.creatorVerificationStatus = 'verified';
+    const parsed = parseDob(record.dob);
+    if (!user || !parsed.ok || ageOn(parsed.ymd) < MIN_ADULT_AGE) {
+      res.status(400).json({ error: 'Cannot approve: the stored date of birth does not show an adult.' });
+      return;
     }
+    approveVerification(record, user, reviewer);
+    record.reviewerNote = note || 'Approved by Admin';
   } else {
     record.status = 'rejected';
+    record.reviewedAt = new Date().toISOString();
+    record.reviewedBy = reviewer;
+    record.reviewerNote = note || 'Rejected';
+    purgeEvidence(record);
     if (user) {
       user.verifiedAdult = false;
       user.ageVerificationStatus = 'rejected';
     }
   }
 
+  void audit(reviewer, 'verification.review', id, 'success', { action });
   saveDatabase();
   res.json({ success: true, record, user });
 });
@@ -3419,6 +3441,7 @@ app.post('/api/admin/users/:id/suspend', requireAdmin, (req: Request, res: Respo
     return;
   }
 
+  void audit(currentAccount().id, suspend ? 'user.suspend' : 'user.unsuspend', id, 'success', { reason: String(reason || '') });
   user.isSuspended = Boolean(suspend);
   user.suspensionReason = suspend ? (reason || 'Violated community guidelines') : undefined;
 
@@ -3436,6 +3459,8 @@ app.post('/api/admin/posts/moderate', requireAdmin, (req: Request, res: Response
     return;
   }
 
+  void audit(currentAccount().id, 'post.moderate', String(postId), 'success', { action: String(action), reason: String(reason || '') });
+
   if (action === 'remove') {
     creatorPosts = creatorPosts.filter(p => p.id !== postId);
   } else if (action === 'flag') {
@@ -3450,6 +3475,9 @@ app.post('/api/admin/posts/moderate', requireAdmin, (req: Request, res: Response
 
 // Vite middleware in dev or static serving in production
 async function startServer() {
+  assertVerificationConfig();
+  await initDb();
+  await applyAdminEmails();
   const distPath = path.resolve(__dirname, 'dist');
   const distIndexPath = path.resolve(distPath, 'index.html');
   const hasDist = fs.existsSync(distIndexPath);
@@ -3495,6 +3523,8 @@ async function startServer() {
       }
     });
   }
+
+  app.use(errorHandler);
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`TEKA server running on http://0.0.0.0:${PORT}`);

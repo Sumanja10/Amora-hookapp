@@ -7,4 +7,5 @@ coverage/
 !.env.example
 dist/
 .aistudio/
-
+server.js
+data/*.json

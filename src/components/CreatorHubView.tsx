@@ -20,7 +20,7 @@ import {
 interface CreatorHubViewProps {
   currentUser: UserProfile;
   onNavigateTab: (tab: 'home' | 'discover' | 'matches' | 'messages' | 'profile' | 'safety') => void;
-  onSwitchProfile: (id: string) => void;
+  onSwitchProfile?: (id: string) => void;
 }
 
 export const CreatorHubView: React.FC<CreatorHubViewProps> = ({

@@ -20,33 +20,53 @@ import {
 
 const API_BASE = '/api';
 
-export async function fetchCurrentAuth(): Promise<{
+// When the server says 18+ verification is required, tell the app so it can open the verification screen.
+if (typeof window !== 'undefined' && !(window as any).__tekaFetchPatched) {
+  (window as any).__tekaFetchPatched = true;
+  const nativeFetch = window.fetch.bind(window);
+  window.fetch = async (...args: Parameters<typeof fetch>) => {
+    const res = await nativeFetch(...args);
+    if (res.status === 403) {
+      const body = await res.clone().json().catch(() => null);
+      if (body && body.code === 'age_verification_required') {
+        window.dispatchEvent(new CustomEvent('teka:age-verification-required'));
+      }
+    }
+    return res;
+  };
+}
+
+export interface AuthState {
   user: UserProfile;
-  availableProfiles: Array<{
-    id: string;
-    displayName: string;
-    age: number;
-    university: string;
-    intent: string;
-    avatar?: string;
-  }>;
-}> {
+  account: { email: string; role: 'member' | 'creator' | 'moderator' | 'admin' };
+}
+
+/** Returns null when nobody is logged in. */
+export async function fetchCurrentAuth(): Promise<AuthState | null> {
   const res = await fetch(`${API_BASE}/auth/current`);
+  if (res.status === 401) return null;
   if (!res.ok) throw new Error('Failed to load current user');
   return res.json();
 }
 
-export async function switchAuthProfile(profileId: string): Promise<{ success: boolean; user: UserProfile }> {
-  const res = await fetch(`${API_BASE}/auth/switch`, {
+export async function loginUser(email: string, password: string): Promise<AuthState> {
+  const res = await fetch(`${API_BASE}/auth/login`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ profileId })
+    body: JSON.stringify({ email, password })
   });
-  if (!res.ok) throw new Error('Failed to switch profile');
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({ error: 'Login failed' }));
+    throw new Error(err.error || 'Login failed');
+  }
   return res.json();
 }
 
-export async function signUpUser(data: Partial<UserProfile> & { photoUrl?: string }): Promise<{ success: boolean; user: UserProfile }> {
+export async function logoutUser(): Promise<void> {
+  await fetch(`${API_BASE}/auth/logout`, { method: 'POST' });
+}
+
+export async function signUpUser(data: Partial<UserProfile> & { photoUrl?: string; password?: string }): Promise<{ success: boolean; user: UserProfile }> {
   const res = await fetch(`${API_BASE}/auth/signup`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -458,19 +478,6 @@ export async function unlockChatWithMpesa(matchId: string, data?: { mpesaCode?: 
   if (!res.ok) {
     const err = await res.json().catch(() => ({ error: 'Failed to unlock chat' }));
     throw new Error(err.error || 'Failed to unlock chat');
-  }
-  return res.json();
-}
-
-export async function loginAsCreator(email = 'dennistarus10@gmail.com'): Promise<{ success: boolean; user: UserProfile; message: string }> {
-  const res = await fetch(`${API_BASE}/auth/creator-login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ email })
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({ error: 'Creator login failed' }));
-    throw new Error(err.error || 'Creator login failed');
   }
   return res.json();
 }

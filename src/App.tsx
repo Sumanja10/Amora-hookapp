@@ -23,7 +23,7 @@ import { SafetyCharterModal } from './components/SafetyCharterModal';
 import { ReportModal } from './components/ReportModal';
 import { SignUpModal } from './components/SignUpModal';
 import { MpesaPaymentModal } from './components/MpesaPaymentModal';
-import { CreatorLoginModal } from './components/CreatorLoginModal';
+import { AuthGate } from './components/AuthGate';
 import { CreatorHubView } from './components/CreatorHubView';
 import { HowItWorksView } from './components/HowItWorksView';
 import { ExploreMarketplaceView } from './components/ExploreMarketplaceView';
@@ -84,21 +84,34 @@ export default function App() {
   const [safetyModalOpen, setSafetyModalOpen] = useState(false);
   const [safetyGuidelines, setSafetyGuidelines] = useState<SafetyPrinciple[]>([]);
   const [signUpModalOpen, setSignUpModalOpen] = useState(false);
-  const [creatorLoginModalOpen, setCreatorLoginModalOpen] = useState(false);
+  const [authStatus, setAuthStatus] = useState<'loading' | 'anonymous' | 'authenticated'>('loading');
+  const [accountRole, setAccountRole] = useState<string>('member');
   const [reportTarget, setReportTarget] = useState<UserProfile | null>(null);
   const [circlesModalOpen, setCirclesModalOpen] = useState(false);
   const [activeVideoModalProfile, setActiveVideoModalProfile] = useState<UserProfile | null>(null);
   const [purchasingPost, setPurchasingPost] = useState<CreatorPost | null>(null);
   const [creatorStudioOpen, setCreatorStudioOpen] = useState(false);
   const [ageModalOpen, setAgeModalOpen] = useState(false);
+
+  useEffect(() => {
+    const open = () => setAgeModalOpen(true);
+    window.addEventListener('teka:age-verification-required', open);
+    return () => window.removeEventListener('teka:age-verification-required', open);
+  }, []);
   const [adminModalOpen, setAdminModalOpen] = useState(false);
 
   // Initial Data Fetch
   const loadInitialData = async () => {
     try {
       const authData = await api.fetchCurrentAuth();
+      if (!authData) {
+        setCurrentUser(null);
+        setAuthStatus('anonymous');
+        return;
+      }
       setCurrentUser(authData.user);
-      setAvailableProfiles(authData.availableProfiles);
+      setAccountRole(authData.account.role);
+      setAuthStatus('authenticated');
 
       const [sum, matchData, reqs, meetups, safety] = await Promise.all([
         api.fetchDashboardSummary(),
@@ -119,6 +132,7 @@ export default function App() {
       }
     } catch (err) {
       console.error('Failed to load initial data', err);
+      setAuthStatus(prev => (prev === 'authenticated' ? prev : 'anonymous'));
     }
   };
 
@@ -201,53 +215,23 @@ export default function App() {
   }, [activeMatchId]);
 
   // Handlers
-  const handleSwitchProfile = async (id: string) => {
-    try {
-      const res = await api.switchAuthProfile(id);
-      setCurrentUser(res.user);
-
-      const [sum, matchData, reqs, meetups] = await Promise.all([
-        api.fetchDashboardSummary(),
-        api.fetchMatches(),
-        api.fetchConnectionRequests(),
-        api.fetchMeetupPlans()
-      ]);
-
-      setSummary(sum);
-      setMatches(matchData);
-      setConnectionRequests(reqs);
-      setMeetupPlans(meetups);
-      if (matchData.length > 0) setActiveMatchId(matchData[0].id);
-
-      loadDiscovery();
-    } catch (err) {
-      console.error('Switch error', err);
-    }
+  const handleAuthenticated = async () => {
+    setAuthStatus('loading');
+    await loadInitialData();
+    setCurrentTab('home');
   };
 
-  const handleCreatorLogin = async (email: string) => {
+  const handleLogout = async () => {
     try {
-      const res = await api.loginAsCreator(email);
-      setCurrentUser(res.user);
-
-      const [sum, matchData, reqs, meetups] = await Promise.all([
-        api.fetchDashboardSummary(),
-        api.fetchMatches(),
-        api.fetchConnectionRequests(),
-        api.fetchMeetupPlans()
-      ]);
-
-      setSummary(sum);
-      setMatches(matchData);
-      setConnectionRequests(reqs);
-      setMeetupPlans(meetups);
-      if (matchData.length > 0) setActiveMatchId(matchData[0].id);
-
-      setCurrentTab('creator');
-      loadDiscovery();
-    } catch (err) {
-      console.error('Creator login error', err);
-      throw err;
+      await api.logoutUser();
+    } finally {
+      setCurrentUser(null);
+      setSummary(null);
+      setMatches([]);
+      setMessages([]);
+      setActiveMatchId(undefined);
+      setCurrentTab('home');
+      setAuthStatus('anonymous');
     }
   };
 
@@ -449,6 +433,10 @@ export default function App() {
     }
   };
 
+  if (authStatus === 'anonymous') {
+    return <AuthGate onAuthenticated={handleAuthenticated} />;
+  }
+
   if (!currentUser) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[#faf7f2]">
@@ -475,9 +463,8 @@ export default function App() {
         setCurrentTab={setCurrentTab}
         currentUser={currentUser}
         availableProfiles={availableProfiles}
-        onSwitchProfile={handleSwitchProfile}
-        onOpenSignUp={() => setSignUpModalOpen(true)}
-        onOpenCreatorLogin={() => setCreatorLoginModalOpen(true)}
+        onLogout={handleLogout}
+        isAdmin={accountRole === 'admin'}
         onOpenAdminModal={() => setAdminModalOpen(true)}
         onOpenCircles={() => setCirclesModalOpen(true)}
         unreadCount={summary?.unreadMessagesCount || 0}
@@ -491,7 +478,7 @@ export default function App() {
           <HeroHome
             onExploreMarketplace={() => setCurrentTab('explore')}
             onMeetPeople={() => setCurrentTab('meet-people')}
-            onOpenLogin={() => setCreatorLoginModalOpen(true)}
+            onOpenLogin={() => setCurrentTab('meet-people')}
             onOpenHowItWorks={() => setCurrentTab('how-it-works')}
             onOpenSafety={() => setSafetyModalOpen(true)}
           />
@@ -625,7 +612,6 @@ export default function App() {
           <CreatorHubView
             currentUser={currentUser}
             onNavigateTab={setCurrentTab as any}
-            onSwitchProfile={handleSwitchProfile}
           />
         )}
       </main>
@@ -751,14 +737,6 @@ export default function App() {
         />
       )}
 
-      {/* Creator Login Modal for Dennis Tarus */}
-      {creatorLoginModalOpen && (
-        <CreatorLoginModal
-          onClose={() => setCreatorLoginModalOpen(false)}
-          onLoginSuccess={() => setCurrentTab('creator')}
-          onCreatorLogin={handleCreatorLogin}
-        />
-      )}
 
     </div>
   );

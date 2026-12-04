@@ -9,6 +9,7 @@ import {
   Shield,
   ChevronDown,
   PlusCircle,
+  LogOut,
   Crown
 } from 'lucide-react';
 
@@ -40,9 +41,8 @@ interface NavbarProps {
     role?: string;
     email?: string;
   }>;
-  onSwitchProfile: (id: string) => void;
-  onOpenSignUp: () => void;
-  onOpenCreatorLogin: () => void;
+  onLogout: () => void;
+  isAdmin?: boolean;
   onOpenAdminModal?: () => void;
   onOpenCircles?: () => void;
   unreadCount: number;
@@ -55,9 +55,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   setCurrentTab,
   currentUser,
   availableProfiles,
-  onSwitchProfile,
-  onOpenSignUp,
-  onOpenCreatorLogin,
+  onLogout,
+  isAdmin,
   onOpenAdminModal,
   onOpenCircles,
   unreadCount,
@@ -65,7 +64,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   meetupsCount
 }) => {
   const [dropdownOpen, setDropdownOpen] = useState(false);
-  const isAdminOrCreator = currentUser.isCreator || currentUser.id === 'usr_creator_dennis' || currentUser.email === 'dennistarus10@gmail.com';
+  const isAdminOrCreator = Boolean(isAdmin);
   const isHome = currentTab === 'home';
 
   // Normalize active tab states
@@ -187,14 +186,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                 <Crown className="h-3.5 w-3.5 text-[#2a1324]" />
                 <span>Admin Console</span>
               </button>
-            ) : (
-              <button
-                onClick={onOpenCreatorLogin}
-                className="hidden sm:block text-xs font-medium text-[#b64d70] hover:underline cursor-pointer"
-              >
-                Admin / Creator Login
-              </button>
-            )}
+            ) : null}
 
             {/* Account Switcher Dropdown */}
             <div className="relative">
@@ -233,54 +225,22 @@ export const Navbar: React.FC<NavbarProps> = ({
               {dropdownOpen && (
                 <div className="absolute right-0 mt-2 w-72 rounded-2xl bg-[#140618] border border-[#3e133a] p-2 text-white shadow-2xl z-50 animate-in fade-in zoom-in-95 duration-150">
                   <div className="px-3 py-2 border-b border-[#3e133a]">
-                    <p className="text-xs font-bold text-white">Switch Member Profile</p>
+                    <p className="text-xs font-bold text-white">My Account</p>
                     <p className="text-[11px] text-slate-400">
-                      Testing multi-account creator & buyer flows
+                      {currentUser.email}
                     </p>
-                  </div>
-
-                  <div className="max-h-60 overflow-y-auto py-1 space-y-1">
-                    {availableProfiles.map(p => (
-                      <button
-                        key={p.id}
-                        onClick={() => {
-                          onSwitchProfile(p.id);
-                          setDropdownOpen(false);
-                        }}
-                        className={`w-full flex items-center justify-between p-2 rounded-xl text-xs transition-colors cursor-pointer text-left ${
-                          p.id === currentUser.id
-                            ? 'bg-[#b64d70] text-white font-bold'
-                            : 'text-slate-300 hover:bg-white/10 hover:text-white'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2.5 truncate">
-                          <img
-                            src={p.avatar || '/images/creator_dennis_tarus_1793271699871.jpg'}
-                            alt={p.displayName}
-                            className="h-7 w-7 rounded-full object-cover shrink-0 border border-white/20"
-                          />
-                          <div className="truncate">
-                            <p className="truncate font-medium">{p.displayName}</p>
-                            <p className="text-[10px] text-slate-400 truncate">{p.university}</p>
-                          </div>
-                        </div>
-                        {p.isCreator && (
-                          <span className="text-[10px] text-amber-300 font-bold">👑</span>
-                        )}
-                      </button>
-                    ))}
                   </div>
 
                   <div className="pt-2 border-t border-[#3e133a] space-y-1">
                     <button
                       onClick={() => {
-                        onOpenSignUp();
                         setDropdownOpen(false);
+                        onLogout();
                       }}
                       className="w-full flex items-center gap-2 p-2 rounded-xl text-xs text-[#b64d70] hover:bg-[#b64d70]/20 font-bold transition-colors cursor-pointer"
                     >
-                      <PlusCircle className="h-4 w-4" />
-                      <span>Register New Account</span>
+                      <LogOut className="h-4 w-4" />
+                      <span>Log out</span>
                     </button>
                     
                     {isAdminOrCreator && onOpenAdminModal && (

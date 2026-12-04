@@ -31,7 +31,6 @@ export const AgeVerificationModal: React.FC<AgeVerificationModalProps> = ({
   const [idNumber, setIdNumber] = useState('29841028');
   const [dob, setDob] = useState('2001-06-15');
   const [selfieOption, setSelfieOption] = useState<string>(currentUser.photos[0]?.url || '/images/creator_dennis_tarus_1793271699871.jpg');
-  const [autoVerifyTestMode, setAutoVerifyTestMode] = useState(true);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [resultMessage, setResultMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
@@ -71,8 +70,7 @@ export const AgeVerificationModal: React.FC<AgeVerificationModalProps> = ({
         idNumber,
         dob,
         selfieUrl: selfieOption,
-        documentFrontUrl: selfieOption,
-        autoVerifyTestMode
+        documentFrontUrl: selfieOption
       });
 
       setResultMessage({
@@ -237,23 +235,6 @@ export const AgeVerificationModal: React.FC<AgeVerificationModalProps> = ({
 
           {/* Test Sandbox Toggle */}
           <div className="rounded-2xl bg-emerald-500/10 border border-emerald-500/30 p-3.5">
-            <label className="flex items-center justify-between cursor-pointer">
-              <div className="space-y-0.5 pr-2">
-                <span className="text-xs font-bold text-emerald-300 flex items-center gap-1.5">
-                  <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
-                  <span>Instant Sandbox Approval (Demo Mode)</span>
-                </span>
-                <p className="text-[11px] text-emerald-200/80">
-                  Immediately certifies profile as 18+ Verified ID for testing adult features.
-                </p>
-              </div>
-              <input
-                type="checkbox"
-                checked={autoVerifyTestMode}
-                onChange={e => setAutoVerifyTestMode(e.target.checked)}
-                className="h-4 w-4 rounded border-emerald-500 text-emerald-600 focus:ring-0"
-              />
-            </label>
           </div>
 
           <button
