@@ -38,7 +38,49 @@ if (typeof window !== 'undefined' && !(window as any).__tekaFetchPatched) {
 
 export interface AuthState {
   user: UserProfile;
-  account: { email: string; role: 'member' | 'creator' | 'moderator' | 'admin' };
+  account: { email: string | null; role: 'member' | 'creator' | 'moderator' | 'admin' };
+}
+
+export interface AuthConfig {
+  enabled: boolean;
+  supabaseUrl: string | null;
+  supabaseAnonKey: string | null;
+}
+
+export interface SupabaseProfileRequired {
+  needsProfile: true;
+  email: string | null;
+  phone: string | null;
+  suggestedName: string | null;
+}
+
+export async function fetchAuthConfig(): Promise<AuthConfig> {
+  const res = await fetch(`${API_BASE}/auth/config`);
+  if (!res.ok) return { enabled: false, supabaseUrl: null, supabaseAnonKey: null };
+  return res.json();
+}
+
+/** Signs in with a Supabase access token (Google or phone OTP). Returns needsProfile for first-time users. */
+export async function signInWithSupabase(
+  accessToken: string,
+  profile?: { displayName?: string; age?: number; university?: string },
+): Promise<AuthState | SupabaseProfileRequired> {
+  const res = await fetch(`${API_BASE}/auth/supabase`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ accessToken, ...profile }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 428 && data.code === 'profile_required') {
+    return {
+      needsProfile: true,
+      email: data.email ?? null,
+      phone: data.phone ?? null,
+      suggestedName: data.suggestedName ?? null,
+    };
+  }
+  if (!res.ok) throw new Error(data.error || 'Sign in failed');
+  return data;
 }
 
 /** Returns null when nobody is logged in. */

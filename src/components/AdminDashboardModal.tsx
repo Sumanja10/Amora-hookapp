@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { UserProfile, AdminPlatformStats, AgeVerificationRecord, CreatorPost, MpesaPayment } from '../types';
+import { AdminPlatformStats, AgeVerificationRecord, CreatorPost, MpesaPayment } from '../types';
 import * as api from '../api';
 import {
   Crown,
@@ -22,13 +22,13 @@ import {
 } from 'lucide-react';
 
 interface AdminDashboardModalProps {
-  currentUser: UserProfile;
+  isAdmin: boolean;
   isOpen: boolean;
   onClose: () => void;
 }
 
 export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
-  currentUser,
+  isAdmin,
   isOpen,
   onClose
 }) => {
@@ -39,8 +39,6 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
   const [posts, setPosts] = useState<CreatorPost[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
-
-  const isAdmin = currentUser.id === 'usr_creator_dennis' || currentUser.email === 'dennistarus10@gmail.com' || currentUser.isCreator;
 
   const loadAdminData = async () => {
     setIsLoading(true);
@@ -114,7 +112,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
           <AlertTriangle className="h-12 w-12 text-rose-500 mx-auto" />
           <h3 className="font-serif text-xl font-bold">Access Denied</h3>
           <p className="text-xs text-slate-300">
-            This administrator console is strictly restricted to platform architect Dennis Tarus (dennistarus10@gmail.com).
+            This administrator console is restricted to platform administrators.
           </p>
           <button
             onClick={onClose}
@@ -140,7 +138,7 @@ export const AdminDashboardModal: React.FC<AdminDashboardModalProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-[#d8b975] bg-[#d8b975]/20 border border-[#d8b975]/40 px-2.5 py-0.5 rounded-full">
-                  Dennis Tarus · Administrator Console
+                  Administrator Console
                 </span>
                 <span className="text-xs text-slate-400">Maseno University</span>
               </div>

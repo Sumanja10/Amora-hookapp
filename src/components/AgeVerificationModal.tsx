@@ -30,7 +30,7 @@ export const AgeVerificationModal: React.FC<AgeVerificationModalProps> = ({
   const [idType, setIdType] = useState<'national_id' | 'passport' | 'military_id' | 'driving_license'>('national_id');
   const [idNumber, setIdNumber] = useState('29841028');
   const [dob, setDob] = useState('2001-06-15');
-  const [selfieOption, setSelfieOption] = useState<string>(currentUser.photos[0]?.url || '/images/creator_dennis_tarus_1793271699871.jpg');
+  const [selfieOption, setSelfieOption] = useState<string>(currentUser.photos[0]?.url || '/logo.svg');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [resultMessage, setResultMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 

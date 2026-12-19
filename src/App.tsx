@@ -685,9 +685,9 @@ export default function App() {
         }}
       />
 
-      {/* Administrator & Founder Dashboard Modal for Dennis Tarus */}
+      {/* Administrator Dashboard Modal */}
       <AdminDashboardModal
-        currentUser={currentUser}
+        isAdmin={accountRole === 'admin'}
         isOpen={adminModalOpen || currentTab === 'admin'}
         onClose={() => {
           setAdminModalOpen(false);

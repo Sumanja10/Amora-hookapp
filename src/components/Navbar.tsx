@@ -177,7 +177,7 @@ export const Navbar: React.FC<NavbarProps> = ({
 
           {/* Zone 3: Profile Switcher & Actions */}
           <div className="flex items-center gap-3">
-            {/* Admin Console trigger for Dennis */}
+            {/* Admin Console trigger */}
             {isAdminOrCreator ? (
               <button
                 onClick={onOpenAdminModal}
@@ -200,7 +200,7 @@ export const Navbar: React.FC<NavbarProps> = ({
               >
                 <div className="relative">
                   <img
-                    src={currentUser.photos[0]?.url || '/images/creator_dennis_tarus_1793271699871.jpg'}
+                    src={currentUser.photos[0]?.url || '/logo.svg'}
                     alt={currentUser.displayName}
                     className="h-7 w-7 rounded-full object-cover border border-[#b64d70]"
                   />

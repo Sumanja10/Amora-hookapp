@@ -67,7 +67,7 @@ export const ExploreMarketplaceView: React.FC<ExploreMarketplaceViewProps> = ({
   // Determine if a post is unlocked for current user
   const isPostUnlocked = (post: CreatorPost) => {
     if (!post.isExclusive) return true;
-    if (post.creatorId === currentUser.id || currentUser.id === 'usr_creator_dennis') return true;
+    if (post.creatorId === currentUser.id) return true;
     return purchases.some(p => p.postId === post.id);
   };
 
