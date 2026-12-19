@@ -23,15 +23,24 @@ export function getDb(): Db {
 const MIGRATIONS: string[] = [
   `create table if not exists accounts (
      id            text primary key,
-     email         text not null,
-     password_hash text not null,
+     email         text,
+     password_hash text,
      profile_id    text not null unique,
      role          text not null default 'member'
                    check (role in ('member','creator','moderator','admin')),
+     phone         text,
+     supabase_user_id text,
      created_at    timestamptz not null default now(),
      disabled_at   timestamptz
    )`,
+  // Accounts from Google or phone sign-in have no local password and may have no email.
+  `alter table accounts alter column email drop not null`,
+  `alter table accounts alter column password_hash drop not null`,
+  `alter table accounts add column if not exists phone text`,
+  `alter table accounts add column if not exists supabase_user_id text`,
   `create unique index if not exists accounts_email_lower_idx on accounts (lower(email))`,
+  `create unique index if not exists accounts_supabase_user_idx on accounts (supabase_user_id) where supabase_user_id is not null`,
+  `create unique index if not exists accounts_phone_idx on accounts (phone) where phone is not null`,
   `create table if not exists sessions (
      token_hash   text primary key,
      account_id   text not null references accounts(id) on delete cascade,
