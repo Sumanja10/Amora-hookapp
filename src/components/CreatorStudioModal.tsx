@@ -61,8 +61,7 @@ export const CreatorStudioModal: React.FC<CreatorStudioModalProps> = ({
     { label: 'Terrace Sunset (Westlands)', url: '/images/african_woman_terrace_1793268562230.jpg' },
     { label: 'Evening Lounge Glamour', url: '/images/african_woman_evening_1793268636538.jpg' },
     { label: 'Lake Victoria Breeze (Kisumu)', url: '/images/african_woman_lake_1793268604137.jpg' },
-    { label: 'Campus Courtyard Portrait', url: '/images/kenyan_student_stacy_1793273500891.jpg' },
-    { label: 'Dennis Tarus Founder Studio', url: '/images/creator_dennis_tarus_1793271699871.jpg' }
+    { label: 'Campus Courtyard Portrait', url: '/images/kenyan_student_stacy_1793273500891.jpg' }
   ];
 
   const videoPresets = [

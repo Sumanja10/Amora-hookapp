@@ -4,6 +4,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { hash as argonHash, verify as argonVerify } from '@node-rs/argon2';
 import rateLimit from 'express-rate-limit';
 import { getDb } from './db';
+import { deleteSupabaseUser, getSupabaseAuthConfig, supabaseUserExists, verifySupabaseAccessToken } from './supabase-auth';
 
 /* ----------------------------------------------------------------- types */
 
@@ -11,7 +12,7 @@ export type AccountRole = 'member' | 'creator' | 'moderator' | 'admin';
 
 export interface Account {
   id: string;
-  email: string;
+  email: string | null;
   profileId: string;
   role: AccountRole;
 }
@@ -24,7 +25,7 @@ export class HttpError extends Error {
 
 export interface AuthDeps {
   /** Creates (and stores) the member profile for a new account. Must throw HttpError(400) on bad input. */
-  createProfile: (body: Record<string, unknown>, email: string) => { id: string };
+  createProfile: (body: Record<string, unknown>, email: string | null) => { id: string };
   /** Removes a profile created by createProfile (used if account insert fails). */
   removeProfile: (id: string) => void;
   /** Returns the public-to-self view of a profile. */
@@ -41,9 +42,11 @@ const isProd = () => process.env.NODE_ENV === 'production';
 
 const PUBLIC_ROUTES = new Set([
   'GET /api/health',
+  'GET /api/auth/config',
   'POST /api/auth/signup',
   'POST /api/auth/login',
   'POST /api/auth/logout',
+  'POST /api/auth/supabase',
 ]);
 
 /* ---------------------------------------------------- per-request identity */
@@ -133,6 +136,17 @@ async function destroySession(token: string | undefined) {
 }
 
 export async function deleteAccount(accountId: string) {
+  // Social / phone accounts have a Supabase Auth identity. Remove it so the same
+  // email or phone can sign up again. If removing the identity fails, the local
+  // account stays untouched so the user can retry.
+  const { rows } = await getDb().query('select supabase_user_id from accounts where id = $1', [accountId]);
+  const supabaseUserId = rows[0]?.supabase_user_id;
+  if (supabaseUserId) {
+    await deleteSupabaseUser(supabaseUserId);
+    // The identity is gone. Unlink it before deleting the row, so a failed local
+    // delete never leaves the account pointing at a dead Supabase user id.
+    await getDb().query('update accounts set supabase_user_id = null where id = $1', [accountId]);
+  }
   await getDb().query('delete from accounts where id = $1', [accountId]); // sessions cascade
 }
 
@@ -329,6 +343,135 @@ export function registerAuthRoutes(app: Express, deps: AuthDeps) {
     clearSessionCookie(res);
     if (account) await audit(account.id, 'auth.logout', account.id, 'success');
     res.json({ success: true });
+  }));
+
+  // Public Supabase Auth settings for the browser (URL and public anon key only).
+  app.get('/api/auth/config', (_req: Request, res: Response) => {
+    const cfg = getSupabaseAuthConfig();
+    res.json({
+      enabled: Boolean(cfg),
+      supabaseUrl: cfg?.url ?? null,
+      supabaseAnonKey: cfg?.anonKey ?? null,
+    });
+  });
+
+  // Sign in (or create an account) from a verified Supabase access token.
+  // Covers Google OAuth and phone SMS one-time codes.
+  app.post('/api/auth/supabase', limit(15 * 60 * 1000, 20), safe(async (req: Request, res: Response) => {
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const accessToken = typeof body.accessToken === 'string' ? body.accessToken : '';
+    if (!accessToken) return void res.status(400).json({ error: 'A sign-in token is required.' });
+    if (!getSupabaseAuthConfig()) return void res.status(503).json({ error: 'Social sign-in is not configured.' });
+
+    const identity = await verifySupabaseAccessToken(accessToken);
+    if (!identity) {
+      await audit(null, 'auth.supabase', null, 'failure', { reason: 'invalid_token' });
+      return void res.status(401).json({ error: 'Could not verify sign-in. Please try again.' });
+    }
+
+    const email = identity.email ? normalizeEmail(identity.email) : null;
+    const phone = identity.phone || null;
+    if (!email && !phone) return void res.status(400).json({ error: 'The sign-in account has no email or phone number.' });
+
+    type Row = { id: string; email: string | null; profile_id: string; role: AccountRole; disabled_at: unknown; supabase_user_id: string | null; phone: string | null };
+    const findBy = async (where: string, value: string) => {
+      const { rows } = await getDb().query<Row>(
+        `select id, email, profile_id, role, disabled_at, supabase_user_id, phone from accounts where ${where}`,
+        [value],
+      );
+      return rows[0];
+    };
+
+    let row = await findBy('supabase_user_id = $1', identity.id);
+    const contactLookups: Array<[string, string | null, string]> = [
+      ['lower(email) = $1', email, 'email'],
+      ['phone = $1', phone, 'phone number'],
+    ];
+    for (const [where, value, label] of contactLookups) {
+      if (row || !value) continue;
+      const candidate = await findBy(where, value);
+      if (!candidate) continue;
+      if (candidate.supabase_user_id && candidate.supabase_user_id !== identity.id) {
+        // A partial deletion can leave an account linked to an old, now-deleted Supabase identity.
+        // Relink only when we can confirm that old identity is gone; otherwise refuse.
+        if ((await supabaseUserExists(candidate.supabase_user_id)) === false) {
+          candidate.supabase_user_id = null;
+        } else {
+          await audit(null, 'auth.supabase', value, 'denied', { reason: 'identity_conflict' });
+          return void res.status(409).json({ error: `This ${label} is already linked to a different sign-in method.` });
+        }
+      }
+      row = candidate;
+    }
+
+    if (row && row.disabled_at) {
+      await audit(row.id, 'auth.supabase', row.id, 'failure', { reason: 'disabled' });
+      return void res.status(403).json({ error: 'This account has been disabled.' });
+    }
+
+    let created = false;
+    if (row) {
+      // Link this Supabase identity and fill in any missing contact details.
+      await getDb().query(
+        `update accounts
+            set supabase_user_id = coalesce(supabase_user_id, $1),
+                phone = coalesce(phone, $2),
+                email = coalesce(email, $3)
+          where id = $4`,
+        [identity.id, phone, email, row.id],
+      );
+      row.supabase_user_id = row.supabase_user_id ?? identity.id;
+      row.phone = row.phone ?? phone;
+      row.email = row.email ?? email;
+    } else {
+      // First sign-in with this Google / phone identity: the browser must send profile fields.
+      const hasProfileFields =
+        typeof body.displayName === 'string' && body.displayName.trim().length > 0 && body.age !== undefined;
+      if (!hasProfileFields) {
+        await audit(null, 'auth.supabase', email || phone, 'failure', { reason: 'profile_required' });
+        return void res.status(428).json({
+          error: 'Complete your profile to finish creating the account.',
+          code: 'profile_required',
+          email,
+          phone,
+          suggestedName: identity.displayName,
+        });
+      }
+
+      const profile = deps.createProfile(body, email); // throws HttpError(400) on invalid profile data
+      const role: AccountRole = email && adminEmails().includes(email) ? 'admin' : 'member';
+      const accountId = randomUUID();
+      try {
+        await getDb().query(
+          'insert into accounts (id, email, password_hash, profile_id, role, phone, supabase_user_id) values ($1,$2,null,$3,$4,$5,$6)',
+          [accountId, email, profile.id, role, phone, identity.id],
+        );
+        row = { id: accountId, email, profile_id: profile.id, role, disabled_at: null, supabase_user_id: identity.id, phone };
+        created = true;
+      } catch (e: any) {
+        deps.removeProfile(profile.id);
+        if (e?.code !== '23505') throw e;
+        // A concurrent first sign-in may have created the same account just now.
+        const existing = await findBy('supabase_user_id = $1', identity.id);
+        if (!existing) return void res.status(409).json({ error: 'An account with this email or phone already exists.' });
+        row = existing;
+      }
+      if (created) {
+        await audit(row.id, 'auth.supabase', row.id, 'success', { role: row.role, provider: email ? 'google' : 'phone' });
+        if (row.role === 'admin') await audit(row.id, 'admin.grant', row.id, 'success', { via: 'ADMIN_EMAILS' });
+      }
+    }
+
+    // New session token on every sign-in (same session-fixation defence as password login).
+    await destroySession(parseCookies(req.headers.cookie)[COOKIE_NAME]);
+    const sessionToken = await createSession(row.id);
+    setSessionCookie(res, sessionToken);
+    if (!created) await audit(row.id, 'auth.supabase.login', row.id, 'success', { provider: phone && !email ? 'phone' : 'google' });
+
+    const profile = deps.getProfile(row.profile_id);
+    if (!profile) throw new HttpError(401, 'Authentication required');
+    deps.touchProfile?.(profile);
+    res.json({ success: true, user: profile, account: { email: row.email, role: row.role } });
   }));
 
   app.get('/api/auth/current', (req: Request, res: Response) => {

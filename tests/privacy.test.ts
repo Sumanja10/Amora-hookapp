@@ -29,7 +29,7 @@ describe('what members can see about each other, and what they can touch', () =>
     const { c } = await trio();
     const r = await c.client.get('/api/discovery/profiles');
     expect(r.status).toBe(200);
-    expect(r.data.length).toBeGreaterThan(3);
+    expect(r.data.length).toBeGreaterThanOrEqual(2);
     for (const p of r.data) {
       for (const f of FORBIDDEN) expect(p, `${f} leaked on ${p.displayName}`).not.toHaveProperty(f);
     }

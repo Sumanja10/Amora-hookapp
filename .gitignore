@@ -9,3 +9,5 @@ dist/
 .aistudio/
 server.js
 data/*.json
+
+learnharness-main/

@@ -306,622 +306,12 @@ export interface Message {
   paymentDetails?: MpesaPayment;
 }
 
-// Seed Mpesa Payments
-let mpesaPayments: MpesaPayment[] = [
-  {
-    id: 'mpesa_seed_1',
-    checkoutRequestId: 'ws_CO_29102026_001',
-    merchantRequestId: 'MR_UON_401',
-    matchId: 'match_maya_julian',
-    senderId: 'usr_julian',
-    senderName: 'Julian Mwangi (JKUAT)',
-    recipientId: 'usr_creator_dennis',
-    recipientName: '+254740047265',
-    phoneNumber: '254712984501',
-    amount: 100,
-    purpose: 'connection_pass',
-    purposeLabel: 'Mutual Connection Chat Unlock (Sent to +254740047265)',
-    status: 'completed',
-    mpesaReceiptNumber: 'SHK9281NZ4',
-    createdAt: new Date(Date.now() - 3600000 * 4).toISOString(),
-    completedAt: new Date(Date.now() - 3600000 * 4 + 12000).toISOString()
-  },
-  {
-    id: 'mpesa_seed_2',
-    checkoutRequestId: 'ws_CO_29102026_002',
-    merchantRequestId: 'MR_MASENO_102',
-    matchId: 'match_seed_2',
-    senderId: 'usr_marcus',
-    senderName: 'Marcus Ochieng (MMUST)',
-    recipientId: 'usr_creator_dennis',
-    recipientName: '+254740047265',
-    phoneNumber: '254722849102',
-    amount: 100,
-    purpose: 'connection_pass',
-    purposeLabel: 'Mutual Connection Chat Unlock (Sent to +254740047265)',
-    status: 'completed',
-    mpesaReceiptNumber: 'SHL4108XA9',
-    createdAt: new Date(Date.now() - 3600000 * 2.5).toISOString(),
-    completedAt: new Date(Date.now() - 3600000 * 2.5 + 8000).toISOString()
-  }
-];
-
-// Seed Profiles with Intentions, Videos, Availability
-let profiles: UserProfile[] = [
-  {
-    id: 'usr_creator_dennis',
-    userId: 'usr_creator_dennis',
-    displayName: 'Dennis Tarus (Creator)',
-    email: 'dennistarus10@gmail.com',
-    isCreator: true,
-    role: 'creator',
-    age: 24,
-    university: 'Maseno University (Main campus)',
-    studyArea: 'Computer Science',
-    subCampus: 'Main Campus',
-    faculty: 'School of Computing & Informatics',
-    academicYear: 'Year 4 · Creator',
-    region: 'Western & Lake Region',
-    locationArea: 'Westlands & Central Nairobi',
-    occupation: 'Founder & Software Architect',
-    distanceKm: 2.1,
-    campusLat: -0.005,
-    campusLng: 34.601,
-    genderIdentity: 'man',
-    lookingFor: ['women'],
-    intent: 'dating',
-    intentions: ['Casual meetups', 'Casual conversations', 'Casual dating'],
-    bio: 'Creator & Founder of TEKA. Passionate about discreet, private adult connection and smooth encounters across Kenya. Your vibe. Your people. Your choice. Direct line: +254740047265.',
-    photos: [
-      {
-        id: 'p_dennis_1',
-        url: '/images/creator_dennis_tarus_1793271699871.jpg',
-        visibility: 'public',
-        position: 0,
-        caption: 'Dennis Tarus — Creator of TEKA'
-      },
-      {
-        id: 'p_dennis_2',
-        url: '/images/african_man_evening_1793268589543.jpg',
-        visibility: 'matched-only',
-        position: 1,
-        caption: 'Evening lounge — verified creator photo'
-      }
-    ],
-    videoIntro: {
-      id: 'v_dennis_intro',
-      url: 'https://assets.mixkit.co/videos/preview/mixkit-young-man-smiling-and-talking-42999-large.mp4',
-      posterUrl: '/images/creator_dennis_tarus_1793271699871.jpg',
-      caption: 'Dennis Tarus — TEKA Founder & Software Architect introduction',
-      durationSeconds: 15
-    },
-    interests: ['Computer Science', 'Code & Architecture', 'Rooftop Lounges', 'Casual Meetups', 'Fintech & M-Pesa'],
-    campusZone: 'Westlands & Central Nairobi',
-    verifiedAdult: true,
-    discreetMode: false,
-    showApproximateArea: true,
-    isAvailable: true,
-    availableUntil: new Date(Date.now() + 4 * 3600000).toISOString(),
-    availableNote: 'Active at Westlands workspace · Free for coffee or evening drinks',
-    availableDurationMinutes: 240,
-    circles: ['circle_tech', 'circle_night'],
-    lastActive: 'Active Now (Creator)',
-    createdAt: new Date().toISOString()
-  },
-  {
-    id: 'usr_maya',
-    userId: 'usr_maya',
-    displayName: 'Maya Wangari',
-    age: 22,
-    university: 'University of Nairobi',
-    subCampus: 'Chiromo Science Campus',
-    studyArea: 'Medical Microbiology & Public Health',
-    faculty: 'Health Sciences & Medicine',
-    academicYear: 'Finalist (4th Year)',
-    region: 'Nairobi Metropol',
-    locationArea: 'Chiromo & Westlands, Nairobi',
-    occupation: 'Medical Biotech & Public Health',
-    distanceKm: 1.8,
-    campusLat: -1.272,
-    campusLng: 36.809,
-    genderIdentity: 'woman',
-    lookingFor: ['men', 'women'],
-    intent: 'casual',
-    intentions: ['Casual meetups', 'Casual dating', 'Casual conversations'],
-    bio: 'Late-night vinyl seeker, cold brew & cocktail lover, and big on straightforward chemistry. Looking for confident, discreet, and consenting adult meetups in Nairobi without games.',
-    photos: [
-      {
-        id: 'p_maya_1',
-        url: '/images/african_woman_maya_1793268416227.jpg',
-        visibility: 'public',
-        position: 0,
-        caption: 'Westlands afternoon study session'
-      },
-      {
-        id: 'p_maya_2',
-        url: '/images/african_woman_terrace_1793268562230.jpg',
-        visibility: 'matched-only',
-        position: 1,
-        caption: 'Westlands terrace cocktail evening — discreet matched photo'
-      }
-    ],
-    videoIntro: {
-      id: 'v_maya_intro',
-      url: 'https://assets.mixkit.co/videos/preview/mixkit-young-woman-talking-on-a-video-call-with-a-laptop-42998-large.mp4',
-      posterUrl: '/images/african_woman_maya_1793268416227.jpg',
-      caption: 'Chiromo science senior into vinyl music & cold brew',
-      durationSeconds: 14
-    },
-    interests: ['Live Afro-Jazz', 'Cold Brew', 'Discreet Cocktails', 'Philosophy', 'Terrace Sunsets'],
-    campusZone: 'Chiromo & Westlands',
-    verifiedAdult: true,
-    discreetMode: false,
-    showApproximateArea: true,
-    isAvailable: true,
-    availableUntil: new Date(Date.now() + 2 * 3600000).toISOString(),
-    availableNote: 'Free for cold brew near Chiromo or Artcaffe Westlands',
-    availableDurationMinutes: 120,
-    circles: ['circle_coffee', 'circle_night'],
-    lastActive: 'Active now',
-    createdAt: new Date().toISOString()
-  },
-  {
-    id: 'usr_julian',
-    userId: 'usr_julian',
-    displayName: 'Julian Mwangi',
-    age: 23,
-    university: 'Jomo Kenyatta University (JKUAT)',
-    subCampus: 'Juja Main Campus',
-    studyArea: 'Architecture & Spatial Design',
-    faculty: 'Built Environment & Design',
-    academicYear: 'Finalist (5th Year)',
-    region: 'Nairobi Metropol',
-    locationArea: 'Juja & Westlands Corridor',
-    occupation: 'Spatial Designer & Architect',
-    distanceKm: 3.2,
-    campusLat: -1.097,
-    campusLng: 37.014,
-    genderIdentity: 'man',
-    lookingFor: ['women'],
-    intent: 'casual',
-    intentions: ['Casual meetups', 'Flirting', 'Casual dating'],
-    bio: 'Architecture finalist dividing time between studio blueprints and Westlands rooftop lounges. Fan of dark roast, good soul rhythms, and honest, mutually respectful vibes.',
-    photos: [
-      {
-        id: 'p_julian_1',
-        url: '/images/african_man_julian_1793268455729.jpg',
-        visibility: 'public',
-        position: 0,
-        caption: 'Architecture drafting studio Juja'
-      },
-      {
-        id: 'p_julian_2',
-        url: '/images/african_man_evening_1793268589543.jpg',
-        visibility: 'matched-only',
-        position: 1,
-        caption: 'Westlands evening drink & sketches — discreet matched photo'
-      }
-    ],
-    videoIntro: {
-      id: 'v_julian_intro',
-      url: 'https://assets.mixkit.co/videos/preview/mixkit-young-man-smiling-and-talking-42999-large.mp4',
-      posterUrl: '/images/african_man_julian_1793268455729.jpg',
-      caption: 'Creative spatial architect & rooftop jazz lover',
-      durationSeconds: 12
-    },
-    interests: ['Modern Design', 'Dark Roast', 'Synthesizers', 'Night Photography', 'Juja Sunsets'],
-    campusZone: 'Juja & Thika Road',
-    verifiedAdult: true,
-    discreetMode: false,
-    showApproximateArea: true,
-    isAvailable: true,
-    availableUntil: new Date(Date.now() + 3 * 3600000).toISOString(),
-    availableNote: 'Juja sunset & terrace drinks tonight',
-    availableDurationMinutes: 180,
-    circles: ['circle_coffee', 'circle_night'],
-    lastActive: '5m ago',
-    createdAt: new Date().toISOString()
-  },
-  {
-    id: 'usr_stacy',
-    userId: 'usr_stacy',
-    displayName: 'Stacy Nyambura',
-    age: 22,
-    university: 'University of Nairobi',
-    subCampus: 'Parklands Law Campus',
-    studyArea: 'Commercial Law & Intellectual Property',
-    faculty: 'Law & Legal Studies',
-    academicYear: '3rd Year',
-    region: 'Nairobi Metropol',
-    locationArea: 'Parklands & Westlands, Nairobi',
-    occupation: 'Commercial Law & IP',
-    distanceKm: 2.4,
-    campusLat: -1.261,
-    campusLng: 36.820,
-    genderIdentity: 'woman',
-    lookingFor: ['men'],
-    intent: 'dating',
-    intentions: ['Casual dating', 'Casual conversations', 'Friendship'],
-    bio: 'Commercial law scholar. Passionate about courtroom banter, cozy wine bars around Westlands, and honest mutual chemistry. Appreciate maturity, good humor, and mutual discretion.',
-    photos: [
-      {
-        id: 'p_stacy_1',
-        url: '/images/kenyan_student_stacy_1793273500891.jpg',
-        visibility: 'public',
-        position: 0,
-        caption: 'Garden library patio'
-      },
-      {
-        id: 'p_stacy_2',
-        url: '/images/african_woman_terrace_1793268562230.jpg',
-        visibility: 'matched-only',
-        position: 1,
-        caption: 'Westlands wine bistro — discreet matched photo'
-      }
-    ],
-    videoIntro: {
-      id: 'v_stacy_intro',
-      url: 'https://assets.mixkit.co/videos/preview/mixkit-young-woman-talking-on-a-video-call-with-a-laptop-42998-large.mp4',
-      posterUrl: '/images/kenyan_student_stacy_1793273500891.jpg',
-      caption: 'Commercial law & cozy wine bar chats',
-      durationSeconds: 14
-    },
-    interests: ['Law Moots', 'Red Wine', 'Art Galleries', 'Salsa Nights', 'Westlands Cafes'],
-    campusZone: 'Parklands & Westlands',
-    verifiedAdult: true,
-    discreetMode: true,
-    showApproximateArea: true,
-    isAvailable: false,
-    circles: ['circle_culture', 'circle_coffee'],
-    lastActive: '5m ago',
-    createdAt: new Date().toISOString()
-  },
-  {
-    id: 'usr_brian',
-    userId: 'usr_brian',
-    displayName: 'Brian Kiprop',
-    age: 23,
-    university: 'Kenyatta University',
-    subCampus: 'Kahawa Main Campus',
-    studyArea: 'Economics & Financial Technology',
-    faculty: 'Business & Economics',
-    academicYear: 'Finalist (4th Year)',
-    region: 'Nairobi Metropol',
-    locationArea: 'Roysambu & Kasarani, Nairobi',
-    occupation: 'Economics & Fintech Consultant',
-    distanceKm: 4.8,
-    campusLat: -1.181,
-    campusLng: 36.928,
-    genderIdentity: 'man',
-    lookingFor: ['women'],
-    intent: 'casual',
-    intentions: ['Casual meetups', 'Casual conversations', 'Flirting'],
-    bio: 'KU economics senior along Thika Road. Runner, weekend brunch enthusiast, and big fan of spontaneous date nights. Down-to-earth and value zero drama.',
-    photos: [
-      {
-        id: 'p_brian_1',
-        url: '/images/kenyan_student_brian_1793273515833.jpg',
-        visibility: 'public',
-        position: 0,
-        caption: 'KU Student Center pavilion afternoon'
-      },
-      {
-        id: 'p_brian_2',
-        url: '/images/african_man_sports_1793268650523.jpg',
-        visibility: 'matched-only',
-        position: 1,
-        caption: 'Weekend fitness park workout — discreet matched photo'
-      }
-    ],
-    interests: ['Financial Markets', 'Running', 'Afro-House', 'Basketball', 'Coffee Runs'],
-    campusZone: 'Kahawa Sukari & Thika Corridor',
-    verifiedAdult: true,
-    discreetMode: false,
-    isAvailable: true,
-    availableUntil: new Date(Date.now() + 2 * 3600000).toISOString(),
-    availableNote: 'Free for quick lunch run around KU / Roysambu',
-    availableDurationMinutes: 120,
-    circles: ['circle_fitness', 'circle_outings'],
-    lastActive: '15m ago',
-    createdAt: new Date().toISOString()
-  },
-  {
-    id: 'usr_elena',
-    userId: 'usr_elena',
-    displayName: 'Elena Akinyi',
-    age: 21,
-    university: 'Maseno University (Main campus)',
-    subCampus: 'Main Campus',
-    studyArea: 'Media Science & Environmental Studies',
-    faculty: 'Media & Humanities',
-    academicYear: '2nd Year',
-    region: 'Western & Lake Region',
-    locationArea: 'Maseno Equator & Kisumu',
-    occupation: 'Media Science & Pre-Med',
-    distanceKm: 1.2,
-    campusLat: -0.005,
-    campusLng: 34.601,
-    genderIdentity: 'woman',
-    lookingFor: ['men', 'women'],
-    intent: 'open',
-    intentions: ['Casual conversations', 'Friendship', 'Casual meetups'],
-    bio: 'Maseno University (Main campus) senior along the equator. Pre-med & media enthusiast into lakeside breezes, deep conversations in Kisumu, and seeing where mutual chemistry takes us. 100% open communication.',
-    photos: [
-      {
-        id: 'p_elena_1',
-        url: '/images/african_woman_elena_1793268469980.jpg',
-        visibility: 'public',
-        position: 0,
-        caption: 'Maseno Main campus cafe notebook session'
-      },
-      {
-        id: 'p_elena_2',
-        url: '/images/african_woman_lake_1793268604137.jpg',
-        visibility: 'matched-only',
-        position: 1,
-        caption: 'Lake Victoria sunset pier — discreet matched photo'
-      }
-    ],
-    videoIntro: {
-      id: 'v_elena_intro',
-      url: 'https://assets.mixkit.co/videos/preview/mixkit-young-woman-smiling-outdoors-in-a-park-42984-large.mp4',
-      posterUrl: '/images/african_woman_elena_1793268469980.jpg',
-      caption: 'Maseno senior into deep conversations & lakeside views',
-      durationSeconds: 15
-    },
-    interests: ['Lakeside Sunsets', 'Photography', 'Afro-House', 'Late Dinners', 'Philosophy'],
-    campusZone: 'Main Campus, Maseno Equator',
-    verifiedAdult: true,
-    discreetMode: true,
-    isAvailable: true,
-    availableUntil: new Date(Date.now() + 1.5 * 3600000).toISOString(),
-    availableNote: 'Lakeside breeze & cafe notebook session around Maseno',
-    availableDurationMinutes: 90,
-    circles: ['circle_culture', 'circle_outings'],
-    lastActive: 'Active now',
-    createdAt: new Date().toISOString()
-  },
-  {
-    id: 'usr_sharon',
-    userId: 'usr_sharon',
-    displayName: 'Sharon Atieno',
-    age: 22,
-    university: 'Maseno University (city campus)',
-    subCampus: 'City Campus',
-    studyArea: 'Public Health & Health Systems',
-    faculty: 'Health Sciences & Medicine',
-    academicYear: '3rd Year',
-    region: 'Western & Lake Region',
-    locationArea: 'Kisumu CBD & Mega Plaza',
-    occupation: 'Public Health Scholar',
-    distanceKm: 2.7,
-    campusLat: -0.102,
-    campusLng: 34.755,
-    genderIdentity: 'woman',
-    lookingFor: ['men', 'women'],
-    intent: 'dating',
-    intentions: ['Casual conversations', 'Casual meetups', 'Friendship'],
-    bio: 'Maseno University (city campus) scholar in Kisumu CBD. Between clinical lectures and sunset coffee dates overlooking Lake Victoria, looking for genuine chemistry and mature, drama-free adult connection.',
-    photos: [
-      {
-        id: 'p_sharon_1',
-        url: '/images/maseno_city_sharon_1793274830911.jpg',
-        visibility: 'public',
-        position: 0,
-        caption: 'Kisumu lakeside pavilion coffee & study break'
-      },
-      {
-        id: 'p_sharon_2',
-        url: '/images/african_woman_terrace_1793268562230.jpg',
-        visibility: 'matched-only',
-        position: 1,
-        caption: 'Lakeside lounge evening cocktail — discreet matched photo'
-      }
-    ],
-    interests: ['Lakeside Sunsets', 'Kisumu Art Cafes', 'Afrosoul', 'Culinary Dates', 'Health Tech'],
-    campusZone: 'City Campus, Kisumu CBD',
-    verifiedAdult: true,
-    discreetMode: true,
-    isAvailable: true,
-    availableUntil: new Date(Date.now() + 3.5 * 3600000).toISOString(),
-    availableNote: 'Kisumu CBD coffee break around Mega Plaza',
-    availableDurationMinutes: 210,
-    circles: ['circle_culture', 'circle_coffee'],
-    lastActive: '10m ago',
-    createdAt: new Date().toISOString()
-  },
-  {
-    id: 'usr_kevin',
-    userId: 'usr_kevin',
-    displayName: 'Kevin Onyango',
-    age: 23,
-    university: "Maseno University (Odero Okang'o campus)",
-    subCampus: "Odero Okang'o Campus",
-    studyArea: 'Education Arts & Applied Linguistics',
-    faculty: 'Media & Humanities',
-    academicYear: 'Finalist (4th Year)',
-    region: 'Western & Lake Region',
-    locationArea: 'Yala & Siaya Corridor',
-    occupation: 'Linguistics & Creative Arts',
-    distanceKm: 3.5,
-    campusLat: 0.098,
-    campusLng: 34.533,
-    genderIdentity: 'man',
-    lookingFor: ['women'],
-    intent: 'open',
-    intentions: ['Friends with benefits', 'Casual dating', 'Casual meetups'],
-    bio: "Maseno University (Odero Okang'o campus) finalist in Yala. Into creative literature, acoustic playlists, spontaneous Kisumu road trips, and real chemistry without pressure.",
-    photos: [
-      {
-        id: 'p_kevin_1',
-        url: '/images/maseno_odero_kevin_1793274830519.jpg',
-        visibility: 'public',
-        position: 0,
-        caption: "Odero Okang'o campus shaded pavilion garden"
-      },
-      {
-        id: 'p_kevin_2',
-        url: '/images/african_man_evening_1793268589543.jpg',
-        visibility: 'matched-only',
-        position: 1,
-        caption: 'Evening weekend lounge — discreet matched photo'
-      }
-    ],
-    interests: ['Creative Writing', 'Road Trips', 'Indie Folk', 'Outdoor Picnics', 'Philosophy'],
-    campusZone: "Odero Okang'o Campus, Yala",
-    verifiedAdult: true,
-    discreetMode: false,
-    isAvailable: false,
-    circles: ['circle_outings'],
-    lastActive: '25m ago',
-    createdAt: new Date().toISOString()
-  },
-  {
-    id: 'usr_marcus',
-    userId: 'usr_marcus',
-    displayName: 'Marcus Ochieng',
-    age: 24,
-    university: 'Masinde Muliro University (MMUST)',
-    subCampus: 'Kakamega Main Campus',
-    studyArea: 'Computer Science & Software Engineering',
-    faculty: 'Engineering & Tech',
-    academicYear: '3rd Year',
-    region: 'Western & Lake Region',
-    locationArea: 'Kakamega Town',
-    occupation: 'Software Engineer',
-    distanceKm: 4.1,
-    campusLat: 0.283,
-    campusLng: 34.752,
-    genderIdentity: 'man',
-    lookingFor: ['women'],
-    intent: 'casual',
-    intentions: ['Casual meetups', 'Casual conversations', 'Flirting'],
-    bio: 'MMUST engineering scholar in Kakamega unwinding after code sprints. Looking for someone stylish to grab drinks with, share honest laughs, and enjoy mutual connection without drama.',
-    photos: [
-      {
-        id: 'p_marcus_1',
-        url: '/images/african_man_marcus_1793268493535.jpg',
-        visibility: 'public',
-        position: 0,
-        caption: 'MMUST campus pavilion morning coffee'
-      },
-      {
-        id: 'p_marcus_2',
-        url: '/images/african_man_sports_1793268650523.jpg',
-        visibility: 'matched-only',
-        position: 1,
-        caption: 'Campus track pavilion workout — discreet matched photo'
-      }
-    ],
-    interests: ['Tech Startups', 'Running', 'Whiskey Tasting', 'Afrobeats', 'Travel'],
-    campusZone: 'Kakamega Main Campus',
-    verifiedAdult: true,
-    discreetMode: false,
-    isAvailable: false,
-    circles: ['circle_tech', 'circle_fitness'],
-    lastActive: '12m ago',
-    createdAt: new Date().toISOString()
-  },
-  {
-    id: 'usr_chloe',
-    userId: 'usr_chloe',
-    displayName: 'Chloe Awuor',
-    age: 22,
-    university: 'Uzima University',
-    subCampus: 'Kisumu Medical Precinct',
-    studyArea: 'Clinical Medicine & Surgery',
-    faculty: 'Health Sciences & Medicine',
-    academicYear: 'Finalist (5th Year)',
-    region: 'Western & Lake Region',
-    locationArea: 'Kisumu Medical & Dunga',
-    occupation: 'Clinical Medicine Intern',
-    distanceKm: 2.9,
-    campusLat: -0.081,
-    campusLng: 34.767,
-    genderIdentity: 'woman',
-    lookingFor: ['men'],
-    intent: 'casual',
-    intentions: ['Casual meetups', 'Casual dating', 'Flirting'],
-    bio: 'Uzima University medical student. Fast-paced hospital rounds, high standards, zero games. Love lakeside loungers in Dunga, good banter, and confident people who value discretion.',
-    photos: [
-      {
-        id: 'p_chloe_1',
-        url: '/images/african_woman_chloe_1793268507095.jpg',
-        visibility: 'public',
-        position: 0,
-        caption: 'Uzima University clinic courtyard'
-      },
-      {
-        id: 'p_chloe_2',
-        url: '/images/african_woman_evening_1793268636538.jpg',
-        visibility: 'matched-only',
-        position: 1,
-        caption: 'Kisumu evening bistro dinner — discreet matched photo'
-      }
-    ],
-    interests: ['Kisumu Sunsets', 'Tennis', 'Fashion', 'Sailing', 'Podcasts'],
-    campusZone: 'Kisumu Medical Precinct',
-    verifiedAdult: true,
-    discreetMode: true,
-    isAvailable: false,
-    circles: ['circle_culture', 'circle_night'],
-    lastActive: '1h ago',
-    createdAt: new Date().toISOString()
-  },
-  {
-    id: 'usr_liam',
-    userId: 'usr_liam',
-    displayName: 'Liam Otieno',
-    age: 23,
-    university: 'Rongo University',
-    subCampus: 'Kitere Hill Main Campus',
-    studyArea: 'Agribusiness Economics & Technology',
-    faculty: 'Agribusiness & Sciences',
-    academicYear: '3rd Year',
-    region: 'Western & Lake Region',
-    locationArea: 'Kitere Hill & Migori',
-    occupation: 'Agri-Tech & Economist',
-    distanceKm: 3.8,
-    campusLat: -0.767,
-    campusLng: 34.609,
-    genderIdentity: 'man',
-    lookingFor: ['women', 'nonbinary'],
-    intent: 'dating',
-    intentions: ['Casual dating', 'Casual conversations', 'Friendship'],
-    bio: 'Rongo University scholar in Migori. Love exploring hidden book corners, acoustic live sets, weekend getaways, and honest, chemistry-first dating.',
-    photos: [
-      {
-        id: 'p_liam_1',
-        url: '/images/african_man_liam_1793268520661.jpg',
-        visibility: 'public',
-        position: 0,
-        caption: 'Kitere acoustic garden afternoon'
-      }
-    ],
-    interests: ['Road Trips', 'Cooking', 'Vinyl', 'Agri-Tech', 'Acoustic Soul'],
-    campusZone: 'Kitere Hill / Rongo Campus',
-    verifiedAdult: true,
-    discreetMode: false,
-    isAvailable: false,
-    circles: ['circle_outings'],
-    lastActive: '2h ago',
-    createdAt: new Date().toISOString()
-  }
-];
-
-// Current active session profile ID
+// Stores start empty. Real data is created by real accounts and saved to the data file.
+let mpesaPayments: MpesaPayment[] = [];
+let profiles: UserProfile[] = [];
 
 // Likes store: Set of 'fromUserId:toUserId'
-const likes = new Set<string>([
-  'usr_julian:usr_maya',
-  'usr_elena:usr_maya',
-  'usr_maya:usr_creator_dennis',
-  'usr_elena:usr_creator_dennis',
-  'usr_chloe:usr_creator_dennis',
-  'usr_sharon:usr_creator_dennis',
-  'usr_kevin:usr_creator_dennis',
-]);
-
+const likes = new Set<string>();
 const passes = new Set<string>();
 const blocks = new Set<string>();
 
@@ -933,147 +323,15 @@ let reports: Array<{
   category: string;
   details: string;
   createdAt: string;
-}> = [
-  {
-    id: 'rep_sample_1',
-    reporterId: 'usr_maya',
-    targetProfileId: 'usr_liam',
-    category: 'fake_profile',
-    details: 'Testing campus verification badge audit.',
-    createdAt: new Date(Date.now() - 3600000 * 5).toISOString()
-  }
-];
+}> = [];
 
 // Connection Requests Store ("Interested in You")
-let connectionRequests: ConnectionRequest[] = [
-  {
-    id: 'req_seed_1',
-    senderId: 'usr_julian',
-    recipientId: 'usr_creator_dennis',
-    status: 'pending',
-    intention: 'Casual conversations',
-    message: 'Hey Dennis, huge fan of the TEKA platform architecture! Would love to connect and grab coffee around Westlands to talk software & design.',
-    createdAt: new Date(Date.now() - 3600000 * 2).toISOString()
-  },
-  {
-    id: 'req_seed_2',
-    senderId: 'usr_brian',
-    recipientId: 'usr_maya',
-    status: 'pending',
-    intention: 'Casual meetups',
-    message: 'Hey Maya! Loved your bio on straightforward chemistry and cold brew. Free for an iced pour-over around Westlands?',
-    createdAt: new Date(Date.now() - 3600000 * 1.5).toISOString()
-  },
-  {
-    id: 'req_seed_3',
-    senderId: 'usr_elena',
-    recipientId: 'usr_creator_dennis',
-    status: 'accepted',
-    intention: 'Casual conversations',
-    message: 'Hi Dennis! Loving the TEKA platform concept. So glad we have a respectful, safe space for adult meetups.',
-    createdAt: new Date(Date.now() - 3600000 * 3).toISOString(),
-    respondedAt: new Date(Date.now() - 3600000 * 2.8).toISOString()
-  }
-];
+let connectionRequests: ConnectionRequest[] = [];
 
 // Meet-up Plans Store (Coffee, Lunch, Movies, Outings, etc.)
-let meetupPlans: MeetupPlan[] = [
-  {
-    id: 'meet_1',
-    creatorId: 'usr_maya',
-    title: 'Afternoon Cold Brew & Notebook Banter',
-    category: 'coffee',
-    categoryLabel: 'Coffee Together',
-    locationArea: 'Artcaffe Oval, Westlands',
-    timeframe: 'Today at 4:30 PM',
-    intention: 'Casual conversations',
-    description: 'Looking for great, drama-free company to grab iced pour-overs, share music recommendations, and take a quick study break.',
-    maxCompany: 2,
-    status: 'open',
-    createdAt: new Date(Date.now() - 3600000 * 3).toISOString(),
-    requests: [
-      {
-        id: 'req_m1',
-        planId: 'meet_1',
-        userId: 'usr_liam',
-        status: 'pending',
-        note: 'I love iced pour-overs! Free from 4pm onwards.',
-        createdAt: new Date(Date.now() - 3600000 * 1).toISOString()
-      }
-    ]
-  },
-  {
-    id: 'meet_2',
-    creatorId: 'usr_julian',
-    title: 'Late Night Rooftop Drinks & Soul Vinyl',
-    category: 'spontaneous',
-    categoryLabel: 'Spontaneous Meetups',
-    locationArea: 'Westlands Rooftop Lounge',
-    timeframe: 'Tonight at 8:30 PM',
-    intention: 'Casual meetups',
-    description: 'Discreet, relaxed adult vibes. First round of craft cocktails is on me. Let’s enjoy good jazz and unwind.',
-    maxCompany: 2,
-    status: 'open',
-    createdAt: new Date(Date.now() - 3600000 * 5).toISOString(),
-    requests: []
-  },
-  {
-    id: 'meet_3',
-    creatorId: 'usr_creator_dennis',
-    title: 'Post-Lecture Tech & Founders Lunch',
-    category: 'lunch',
-    categoryLabel: 'Lunch Plans',
-    locationArea: 'Java House Maseno / Westlands Hub',
-    timeframe: 'Tomorrow at 1:00 PM',
-    intention: 'Casual conversations',
-    description: 'Grabbing a relaxed burger and talking digital products, campus culture, and future ideas.',
-    maxCompany: 3,
-    status: 'open',
-    createdAt: new Date(Date.now() - 3600000 * 6).toISOString(),
-    requests: [
-      {
-        id: 'req_m3',
-        planId: 'meet_3',
-        userId: 'usr_brian',
-        status: 'pending',
-        note: 'Count me in! Would love to chat fintech and economics.',
-        createdAt: new Date(Date.now() - 3600000 * 2).toISOString()
-      }
-    ]
-  },
-  {
-    id: 'meet_4',
-    creatorId: 'usr_elena',
-    title: 'Sunset Stroll & Lakeside Fresh Tilapia',
-    category: 'outings',
-    categoryLabel: 'Social Outings',
-    locationArea: 'Dunga Hill Pier, Kisumu',
-    timeframe: 'Saturday at 5:00 PM',
-    intention: 'Casual dating',
-    description: 'Watching the Lake Victoria sunset, chill lakeside acoustic sounds, and genuine connection.',
-    maxCompany: 2,
-    status: 'open',
-    createdAt: new Date(Date.now() - 3600000 * 8).toISOString(),
-    requests: []
-  },
-  {
-    id: 'meet_5',
-    creatorId: 'usr_stacy',
-    title: 'Weekend Movie Night & Dinner',
-    category: 'movies',
-    categoryLabel: 'Movies',
-    locationArea: 'Westgate Cinema, Westlands',
-    timeframe: 'Friday at 7:00 PM',
-    intention: 'Casual dating',
-    description: 'Catching the new thriller release followed by dinner and honest conversation.',
-    maxCompany: 2,
-    status: 'open',
-    createdAt: new Date(Date.now() - 3600000 * 12).toISOString(),
-    requests: []
-  }
-];
+let meetupPlans: MeetupPlan[] = [];
 
-// Campus Circles Store
+// Campus Circles (community groups; members and posts come from real accounts)
 let campusCircles: CampusCircle[] = [
   {
     id: 'circle_night',
@@ -1082,22 +340,9 @@ let campusCircles: CampusCircle[] = [
     category: 'Social',
     bannerUrl: '/images/amora_hero_romantic_1793263072952.jpg',
     icon: 'Moon',
-    memberCount: 84,
-    members: ['usr_creator_dennis', 'usr_maya', 'usr_julian', 'usr_chloe'],
-    posts: [
-      {
-        id: 'c_post_1',
-        circleId: 'circle_night',
-        authorId: 'usr_julian',
-        authorName: 'Julian Mwangi',
-        authorAvatar: '/images/african_man_julian_1793268455729.jpg',
-        authorCampus: 'JKUAT',
-        content: 'Any quiet rooftop recommendations around Westlands with good acoustic playlists tonight?',
-        likesCount: 12,
-        likedBy: ['usr_maya', 'usr_creator_dennis'],
-        createdAt: new Date(Date.now() - 3600000 * 2).toISOString()
-      }
-    ]
+    memberCount: 0,
+    members: [],
+    posts: []
   },
   {
     id: 'circle_coffee',
@@ -1106,46 +351,20 @@ let campusCircles: CampusCircle[] = [
     category: 'Culture',
     bannerUrl: '/images/african_woman_terrace_1793268562230.jpg',
     icon: 'Coffee',
-    memberCount: 67,
-    members: ['usr_creator_dennis', 'usr_maya', 'usr_julian', 'usr_stacy'],
-    posts: [
-      {
-        id: 'c_post_2',
-        circleId: 'circle_coffee',
-        authorId: 'usr_maya',
-        authorName: 'Maya Wangari',
-        authorAvatar: '/images/african_woman_maya_1793268416227.jpg',
-        authorCampus: 'UoN Chiromo',
-        content: 'Working from Artcaffe this afternoon if anyone wants to grab pour-overs and talk music!',
-        likesCount: 9,
-        likedBy: ['usr_creator_dennis', 'usr_julian'],
-        createdAt: new Date(Date.now() - 3600000 * 4).toISOString()
-      }
-    ]
+    memberCount: 0,
+    members: [],
+    posts: []
   },
   {
     id: 'circle_tech',
     name: 'Tech Founders & Coders',
     tagline: 'Building products, startup ideas, and late-night coding breakthroughs.',
     category: 'Tech',
-    bannerUrl: '/images/creator_dennis_tarus_1793271699871.jpg',
+    bannerUrl: '/images/amora_hero_romantic_1793263072952.jpg',
     icon: 'Code',
-    memberCount: 52,
-    members: ['usr_creator_dennis', 'usr_marcus'],
-    posts: [
-      {
-        id: 'c_post_3',
-        circleId: 'circle_tech',
-        authorId: 'usr_creator_dennis',
-        authorName: 'Dennis Tarus (Creator)',
-        authorAvatar: '/images/creator_dennis_tarus_1793271699871.jpg',
-        authorCampus: 'Maseno University',
-        content: 'Pushed the new intention-driven social experience for TEKA. Direct consent, real meetups, no swiping slop.',
-        likesCount: 28,
-        likedBy: ['usr_maya', 'usr_julian', 'usr_marcus'],
-        createdAt: new Date(Date.now() - 3600000 * 1).toISOString()
-      }
-    ]
+    memberCount: 0,
+    members: [],
+    posts: []
   },
   {
     id: 'circle_outings',
@@ -1154,22 +373,9 @@ let campusCircles: CampusCircle[] = [
     category: 'Adventure',
     bannerUrl: '/images/african_woman_lake_1793268604137.jpg',
     icon: 'Compass',
-    memberCount: 76,
-    members: ['usr_elena', 'usr_liam', 'usr_kevin', 'usr_brian'],
-    posts: [
-      {
-        id: 'c_post_4',
-        circleId: 'circle_outings',
-        authorId: 'usr_elena',
-        authorName: 'Elena Akinyi',
-        authorAvatar: '/images/african_woman_elena_1793268469980.jpg',
-        authorCampus: 'Maseno Main',
-        content: 'Sunset at Dunga Hill Pier never gets old. Who is free for fresh fish this weekend?',
-        likesCount: 15,
-        likedBy: ['usr_liam', 'usr_sharon'],
-        createdAt: new Date(Date.now() - 3600000 * 5).toISOString()
-      }
-    ]
+    memberCount: 0,
+    members: [],
+    posts: []
   },
   {
     id: 'circle_fitness',
@@ -1178,8 +384,8 @@ let campusCircles: CampusCircle[] = [
     category: 'Wellness',
     bannerUrl: '/images/african_man_sports_1793268650523.jpg',
     icon: 'Dumbbell',
-    memberCount: 43,
-    members: ['usr_brian', 'usr_marcus'],
+    memberCount: 0,
+    members: [],
     posts: []
   }
 ];
@@ -1195,59 +401,9 @@ let matches: Array<{
   lastMessage?: string | null;
   lastMessageAt?: string | null;
   unreadCount?: number;
-}> = [
-  {
-    id: 'match_maya_julian',
-    users: ['usr_maya', 'usr_julian'],
-    matchedAt: new Date(Date.now() - 3600000 * 4).toISOString(),
-    hasConnectionPass: true,
-    isVipUnlocked: true,
-    chatUnlocked: true
-  },
-  {
-    id: 'match_dennis_elena',
-    users: ['usr_creator_dennis', 'usr_elena'],
-    matchedAt: new Date(Date.now() - 3600000 * 3).toISOString(),
-    hasConnectionPass: true,
-    isVipUnlocked: true,
-    chatUnlocked: true
-  }
-];
+}> = [];
 
-let messages: Message[] = [
-  {
-    id: 'msg_1',
-    matchId: 'match_maya_julian',
-    senderId: 'usr_julian',
-    text: 'Hey Maya! Loved your note on straightforward chemistry. Are you free around Westlands or Chiromo this evening for a quick drink?',
-    createdAt: new Date(Date.now() - 3600000 * 3.5).toISOString(),
-    read: true
-  },
-  {
-    id: 'msg_2',
-    matchId: 'match_maya_julian',
-    senderId: 'usr_maya',
-    text: 'Hey Julian! I definitely am. Know that rooftop terrace near Chiromo? The ambiance there is unbeatable.',
-    createdAt: new Date(Date.now() - 3600000 * 2).toISOString(),
-    read: true
-  },
-  {
-    id: 'msg_3',
-    matchId: 'match_maya_julian',
-    senderId: 'usr_julian',
-    text: 'Perfect spot. I can drive down from Juja around 8:00pm if that works for you. Discreet and relaxed.',
-    createdAt: new Date(Date.now() - 3600000 * 1.2).toISOString(),
-    read: false
-  },
-  {
-    id: 'msg_dennis_1',
-    matchId: 'match_dennis_elena',
-    senderId: 'usr_elena',
-    text: 'Hi Dennis! Loving the TEKA platform concept. So glad we have a respectful, safe space for adult meetups.',
-    createdAt: new Date(Date.now() - 3600000 * 2.5).toISOString(),
-    read: false
-  }
-];
+let messages: Message[] = [];
 
 // Creator Posts, Purchases & Age Verification Records Store
 let creatorPosts: CreatorPost[] = [];
@@ -1531,7 +687,7 @@ app.post('/api/creator/dismiss-report', requireAdmin, (req: Request, res: Respon
 
 // User Sign Up
 registerAuthRoutes(app, {
-  createProfile: (body: any, email: string) => {
+  createProfile: (body: any, email: string | null) => {
     const { displayName, age, university, studyArea, genderIdentity, lookingFor, intent, intentions, bio, interests, photoUrl } = body;
     const ageNum = Number(age);
 
@@ -1543,12 +699,12 @@ registerAuthRoutes(app, {
     const defaultIntentions: ConnectionIntent[] = Array.isArray(intentions) && intentions.length > 0
       ? intentions.slice(0, 8)
       : ['Casual meetups', 'Casual conversations'];
-    const safePhoto = typeof photoUrl === 'string' && photoUrl.startsWith('/images/') ? photoUrl : '/images/african_woman_maya_1793268416227.jpg';
+    const safePhoto = typeof photoUrl === 'string' && photoUrl.startsWith('/images/') ? photoUrl : '/logo.svg';
 
     const newProfile: UserProfile = {
       id: newId,
       userId: newId,
-      email,
+      email: email ?? undefined,
       displayName: String(displayName).trim().slice(0, 60),
       age: ageNum,
       university: String(university || 'University of Nairobi').trim().slice(0, 80),
@@ -1679,6 +835,13 @@ app.post('/api/me/delete-account', async (req: Request, res: Response, next: Nex
   const me = getCurrentProfile();
   const deleteId = me.id;
 
+  // Delete the account and its Supabase Auth identity first. If that fails, nothing local is lost.
+  try {
+    await deleteAccount(currentAccount().id);
+  } catch (e) {
+    return next(e);
+  }
+
   // Remove user's profile
   profiles = profiles.filter(p => p.id !== deleteId);
 
@@ -1692,11 +855,6 @@ app.post('/api/me/delete-account', async (req: Request, res: Response, next: Nex
   });
 
   saveDatabase();
-  try {
-    await deleteAccount(currentAccount().id);
-  } catch (e) {
-    return next(e);
-  }
   clearSessionCookie(res);
 
   res.json({ success: true, message: 'Account and all associated connection data permanently deleted.' });
@@ -2988,7 +2146,7 @@ app.post('/api/marketplace/posts', requireVerifiedAdult, (req: Request, res: Res
     creatorProfile: {
       id: me.id,
       displayName: me.displayName,
-      avatar: me.photos[0]?.url || '/images/creator_dennis_tarus_1793271699871.jpg',
+      avatar: me.photos[0]?.url || '/logo.svg',
       university: me.university,
       locationArea: me.locationArea,
       verifiedAdult: me.verifiedAdult,
